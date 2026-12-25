@@ -15,6 +15,7 @@ mod sdk;
 mod session;
 mod simulator;
 mod storage_scan;
+mod volumes;
 
 use anyhow::Result;
 use clap::{Parser, Subcommand};
@@ -54,6 +55,8 @@ enum Action {
         #[command(subcommand)]
         action: config::Action,
     },
+    /// 只读查看 DevMac、DevWin、Shared 是否已挂载和初始化
+    Volumes,
     /// 检测本机和已挂载的开发盘
     Doctor {
         #[arg(long)]
@@ -190,6 +193,7 @@ fn main() -> Result<()> {
         Action::Config { action } => config::run(action)?,
         Action::Eject { root, confirm } => eject::request(&Disk::open(&root)?, confirm.as_deref())?,
         Action::Menu => menu::run()?,
+        Action::Volumes => volumes::run()?,
         Action::ImportApp {
             root,
             source,

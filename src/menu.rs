@@ -226,7 +226,7 @@ pub fn run() -> Result<()> {
         println!(" 4 独立开发终端      5 克隆 Git 项目     6 弹出检查");
         println!(" 7 监听插入并询问    8 使用本地模拟盘    9 仅查看扫描结果");
         println!("10 无盘自检         11 管理 SDK 版本    12 查找本机 SDK");
-        println!("13 IDE 配置和插件    0 退出");
+        println!("13 IDE 配置和插件   14 新盘只读检查      0 退出");
         let input = ask("请选择")?;
         if input == "0" {
             break;
@@ -249,6 +249,7 @@ pub fn run() -> Result<()> {
                     println!("无盘自检通过。临时样例已清理，未测试物理硬盘。");
                 }
                 "13" => ide::menu::manage(selected.as_ref())?,
+                "14" => crate::volumes::run()?,
                 "12" => {
                     for tool in sdk::Tool::ALL {
                         let paths = sdk::discover::candidates(tool)?;
