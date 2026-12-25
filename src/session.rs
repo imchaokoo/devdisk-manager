@@ -79,7 +79,10 @@ impl Environment {
                 variables.insert(key, base.clone());
             }
             path_prepend.push(bin);
-            if name == "windows-x64" && tool == sdk::Tool::Python && base.join("Scripts").try_exists()? {
+            if name == "windows-x64"
+                && tool == sdk::Tool::Python
+                && base.join("Scripts").try_exists()?
+            {
                 guard::directory(&base.join("Scripts"))?;
                 path_prepend.push(base.join("Scripts"));
             }
@@ -140,7 +143,12 @@ pub fn run(disk: &Disk, args: &[OsString], confirm: bool) -> Result<()> {
     run_with_pins(disk, args, confirm, &[])
 }
 
-pub fn run_with_pins(disk: &Disk, args: &[OsString], confirm: bool, pins: &[sdk::Pin]) -> Result<()> {
+pub fn run_with_pins(
+    disk: &Disk,
+    args: &[OsString],
+    confirm: bool,
+    pins: &[sdk::Pin],
+) -> Result<()> {
     let _lease = disk.lock(false)?;
     let environment = Environment::with_pins(disk, None, pins)?;
     if !confirm {

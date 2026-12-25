@@ -56,20 +56,34 @@ fn permitted(name: &str) -> bool {
     !migration::private(name)
         && !name.contains(['\\', ':'])
         && !name.chars().any(char::is_control)
-        && ![MARKER, ACTIVE, RECEIPT, ".devdisk-partial", ".devdisk-receipt.json"]
-            .iter()
-            .any(|item| name.eq_ignore_ascii_case(item))
+        && ![
+            MARKER,
+            ACTIVE,
+            RECEIPT,
+            ".devdisk-partial",
+            ".devdisk-receipt.json",
+        ]
+        .iter()
+        .any(|item| name.eq_ignore_ascii_case(item))
 }
 
 fn update_path(hash: &mut Sha256, path: &Path) -> Result<()> {
-    let name = path.to_str().context("non-UTF8 SDK path")?.replace('\\', "/");
+    let name = path
+        .to_str()
+        .context("non-UTF8 SDK path")?
+        .replace('\\', "/");
     hash.update((name.len() as u64).to_le_bytes());
     hash.update(name.as_bytes());
     Ok(())
 }
 
 // Stable ordered traversal is shared by the dry run, staging and verification.
-fn snapshot(root: &Path, stage: Option<&Path>, hash_files: bool, installed: bool) -> Result<Snapshot> {
+fn snapshot(
+    root: &Path,
+    stage: Option<&Path>,
+    hash_files: bool,
+    installed: bool,
+) -> Result<Snapshot> {
     let root = guard::directory(root)?;
     let mut sum = Snapshot::default();
     let mut hash = Sha256::new();

@@ -132,7 +132,10 @@ fn invalid_labels_duplicates_secrets_and_wrong_architecture_cannot_activate() {
     ok(home, &["simulate"]);
     jdk(home, "source");
     for version in ["../17", "9/other", "1..0", "21.", "2:secret", "CON", ""] {
-        reject(home, &["sdk", "simulator", "import", "jdk", version, "source"]);
+        reject(
+            home,
+            &["sdk", "simulator", "import", "jdk", version, "source"],
+        );
     }
     for pin in ["jdk=../../bad", "anything=2", "rust=1.86.0"] {
         reject(home, &["run", "simulator", "--sdk", pin]);
@@ -141,7 +144,15 @@ fn invalid_labels_duplicates_secrets_and_wrong_architecture_cannot_activate() {
     reject(home, &double);
     let source = home.join("source/Contents/Home");
     fs::write(source.join(".npmrc"), "placeholder").unwrap();
-    let args = ["sdk", "simulator", "import", "jdk", "17", "source", "--confirm"];
+    let args = [
+        "sdk",
+        "simulator",
+        "import",
+        "jdk",
+        "17",
+        "source",
+        "--confirm",
+    ];
     reject(home, &args);
     fs::remove_file(source.join(".npmrc")).unwrap();
     let file = format!("bin/java{}", std::env::consts::EXE_SUFFIX);
@@ -161,7 +172,15 @@ fn node_links_stay_inside_the_package() {
     executable(&home.join("node dist/bin/node"), "node");
     executable(&home.join("node dist/lib/npm"), "npm");
     symlink("../lib/npm", home.join("node dist/bin/npm")).unwrap();
-    let args = ["sdk", "simulator", "import", "node", "22", "node dist", "--confirm"];
+    let args = [
+        "sdk",
+        "simulator",
+        "import",
+        "node",
+        "22",
+        "node dist",
+        "--confirm",
+    ];
     let alias = home.join("node dist/bin/escape");
     symlink("../../simulator", &alias).unwrap();
     reject(home, &args);
@@ -172,7 +191,10 @@ fn node_links_stay_inside_the_package() {
     let linked = fs::read_link(dest.join("bin/npm")).unwrap();
     assert_eq!(linked, Path::new("../lib/npm"));
     ok(home, &["sdk", "simulator", "verify", "node", "22"]);
-    ok(home, &["sdk", "simulator", "use", "node", "22", "--confirm"]);
+    ok(
+        home,
+        &["sdk", "simulator", "use", "node", "22", "--confirm"],
+    );
     let out = invoke(home, &["run", "simulator", "--confirm", "--", "npm"]);
     assert!(out.status.success());
     assert_eq!(out.stdout, b"npm\n");

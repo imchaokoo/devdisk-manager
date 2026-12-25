@@ -194,12 +194,7 @@ pub struct Resolved {
     pub paths: Vec<(Tool, PathBuf, PathBuf)>,
 }
 
-pub fn resolve(
-    disk: &Disk,
-    profile: &str,
-    root: &Path,
-    pins: &[Pin],
-) -> Result<Resolved> {
+pub fn resolve(disk: &Disk, profile: &str, root: &Path, pins: &[Pin]) -> Result<Resolved> {
     let mut selected = settings(disk, root, profile)?.versions;
     let mut pinned = BTreeSet::new();
     for Pin(tool, tag) in pins {
@@ -314,8 +309,11 @@ pub fn run(disk: &Disk, action: Action) -> Result<()> {
             confirm,
         } => select(disk, &root, tool, Some(&version), confirm),
         Action::Reset { tool, confirm } => select(disk, &root, tool, None, confirm),
-        Action::Verify { tool, version } => {
-            import::verify(&version_dir(&root, tool, &version)?, profile, tool, &version)
-        }
+        Action::Verify { tool, version } => import::verify(
+            &version_dir(&root, tool, &version)?,
+            profile,
+            tool,
+            &version,
+        ),
     }
 }

@@ -30,7 +30,10 @@ fn check_header(path: &Path, profile: &str) -> Result<&'static str> {
     let mut header = [0; 8];
     file.read_exact(&mut header)?;
     if profile == "windows-x64" {
-        if matches!(path.extension().and_then(|s| s.to_str()), Some("cmd" | "bat")) {
+        if matches!(
+            path.extension().and_then(|s| s.to_str()),
+            Some("cmd" | "bat")
+        ) {
             return Ok("script");
         }
         ensure!(header.starts_with(b"MZ"), "expected Windows executable");
