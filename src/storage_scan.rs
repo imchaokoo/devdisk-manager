@@ -64,7 +64,6 @@ struct ScanTarget {
 // children have different migration risks.
 const TARGETS: &[ScanTarget] = &[
     ScanTarget { name: "Applications", relative: "Applications", kind: DataKind::Application, advice: MigrationAdvice::ReviewRequired },
-    ScanTarget { name: "User Applications", relative: "Applications", kind: DataKind::Application, advice: MigrationAdvice::ReviewRequired },
     ScanTarget { name: "Workspace", relative: "workspace", kind: DataKind::Project, advice: MigrationAdvice::CopyCandidate },
     ScanTarget { name: "Development", relative: "development", kind: DataKind::Development, advice: MigrationAdvice::CopyCandidate },
     ScanTarget { name: "Knowledge", relative: "知识库", kind: DataKind::UserData, advice: MigrationAdvice::CopyCandidate },
@@ -113,6 +112,26 @@ pub fn scan_home_at(home: &Path) -> StorageReport {
             files,
             readable,
         });
+    }
+
+    // System-wide macOS applications live outside the home directory.
+    #[cfg(target_os = "macos")]
+    {
+        let system_apps = PathBuf::from("/Applications");
+        if system_apps.exists() {
+            let (bytes, files, readable) = directory_size(&system_apps);
+            if !readable { unreadable_entries += 1; }
+            total_bytes = total_bytes.saturating_add(bytes);
+            entries.push(StorageEntry {
+                name: "System Applications".to_string(),
+                path: system_apps,
+                kind: DataKind::Application,
+                advice: MigrationAdvice::ReviewRequired,
+                bytes,
+                files,
+                readable,
+            });
+        }
     }
 
     StorageReport { entries, total_bytes, unreadable_entries }
