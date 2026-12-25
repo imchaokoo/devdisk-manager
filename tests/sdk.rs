@@ -199,3 +199,87 @@ fn node_links_stay_inside_the_package() {
     assert!(out.status.success());
     assert_eq!(out.stdout, b"npm\n");
 }
+
+#[test]
+fn all_tool_layouts_coexist_in_a_single_session() {
+    let tmp = tempfile::tempdir().unwrap();
+    let home = tmp.path();
+    ok(home, &["simulate"]);
+    let tools = [
+        ("node", "bin/node", "node.exe", None),
+        ("jdk", "bin/java", "bin/java.exe", Some("JAVA_HOME")),
+        ("maven", "bin/mvn", "bin/mvn.cmd", Some("MAVEN_HOME")),
+        ("gradle", "bin/gradle", "bin/gradle.bat", Some("GRADLE_HOME")),
+        (
+            "flutter",
+            "bin/flutter",
+            "bin/flutter.bat",
+            Some("FLUTTER_ROOT"),
+        ),
+        ("python", "bin/python3", "python.exe", None),
+        ("rust", "bin/rustc", "bin/rustc.exe", None),
+    ];
+    for (name, unix, win, _) in tools {
+        let dir = home.join(name);
+        let entry = if cfg!(windows) { win } else { unix };
+        executable(&dir.join(entry), name);
+        if name == "jdk" || name == "rust" {
+            let extra = if name == "jdk" { "javac" } else { "cargo" };
+            let exe = format!("bin/{extra}{}", std::env::consts::EXE_SUFFIX);
+            executable(&dir.join(exe), name);
+        }
+        let import = ["sdk", "simulator", "import", name, "1", name, "--confirm"];
+        ok(home, &import);
+        let select = ["sdk", "simulator", "use", name, "1", "--confirm"];
+        ok(home, &select);
+    }
+    let report = ok(home, &["env", "simulator"]);
+    for (name, _, _, key) in tools {
+        assert_eq!(report["sdk_versions"][name], "1");
+        let suffix = Path::new("SDK/versions").join(name).join("1");
+        if let Some(key) = key {
+            let home = Path::new(report["variables"][key].as_str().unwrap());
+            assert!(home.ends_with(&suffix));
+        }
+        let entry = if cfg!(windows) && matches!(name, "node" | "python") {
+            suffix
+        } else {
+            suffix.join("bin")
+        };
+        let paths = report["path_prepend"].as_array().unwrap();
+        assert!(paths
+            .iter()
+            .any(|p| Path::new(p.as_str().unwrap()).ends_with(&entry)));
+    }
+}
+
+#[test]
+fn discovery_finds_versioned_home_directories_without_a_disk() {
+    let tmp = tempfile::tempdir().unwrap();
+    let home = tmp.path();
+    for (folder, command) in [
+        (".nvm/versions/node/v22.22.0", "node"),
+        ("development/flutter-3.44.7", "flutter"),
+        (".rustup/toolchains/stable", "rustc"),
+        (".rustup/toolchains/stable", "cargo"),
+    ] {
+        let name = match (cfg!(windows), command) {
+            (true, "node") => "node.exe".to_owned(),
+            (true, "flutter") => "bin/flutter.bat".to_owned(),
+            (true, _) => format!("bin/{command}.exe"),
+            _ => format!("bin/{command}"),
+        };
+        executable(&home.join(folder).join(name), command);
+    }
+    let found = ok(home, &["scan-sdks"]);
+    for (tool, dir) in [
+        ("node", ".nvm/versions/node/v22.22.0"),
+        ("flutter", "development/flutter-3.44.7"),
+        ("rust", ".rustup/toolchains/stable"),
+    ] {
+        let path = home.canonicalize().unwrap().join(dir);
+        let items = found[tool].as_array().unwrap();
+        assert!(items.iter().any(|p| Path::new(p.as_str().unwrap()) == path));
+    }
+    assert!(!home.join("simulator").exists());
+}

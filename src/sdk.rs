@@ -1,5 +1,6 @@
 //! Platform-specific SDKs. Active settings contain version labels, never
 //! absolute paths, shell fragments or user-supplied environment variables.
+pub mod discover;
 mod import;
 mod launcher;
 

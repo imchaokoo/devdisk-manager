@@ -147,18 +147,24 @@ fn snapshot(
     Ok(sum)
 }
 
+pub(super) fn standalone(root: &Path, home: &Path) -> bool {
+    let broad = ["/usr", "/usr/local", "/opt", "/opt/homebrew", "/System"];
+    root.parent().is_some()
+        && !home.starts_with(root)
+        && !broad.iter().any(|p| root == Path::new(p))
+        && !root.ancestors().any(|p| {
+            p.file_name()
+                .is_some_and(|s| migration::private(&s.to_string_lossy()))
+        })
+}
+
 fn source_root(source: &Path, tool: Tool, sdk: &Path) -> Result<PathBuf> {
     let mut root = guard::directory(source)?;
     if tool == Tool::Jdk && root.join("Contents/Home").try_exists()? {
         root = guard::checked(&root, Path::new("Contents/Home"))?;
     }
     ensure!(
-        root.parent().is_some()
-            && !root.starts_with(sdk)
-            && !root
-                .ancestors()
-                .filter_map(|p| p.file_name())
-                .any(|s| migration::private(&s.to_string_lossy())),
+        !root.starts_with(sdk) && standalone(&root, &crate::storage_scan::home()?),
         "select a standalone SDK distribution"
     );
     for parent in sdk.ancestors() {
@@ -167,14 +173,6 @@ fn source_root(source: &Path, tool: Tool, sdk: &Path) -> Result<PathBuf> {
             "SDK destination inside source"
         );
     }
-    if let Ok(home) = crate::storage_scan::home() {
-        ensure!(!home.starts_with(&root), "refusing to import the user home");
-    }
-    let broad = ["/usr", "/usr/local", "/opt", "/opt/homebrew", "/System"];
-    ensure!(
-        !broad.iter().any(|p| root == Path::new(p)),
-        "select a single tool, not a shared installation prefix"
-    );
     Ok(root)
 }
 

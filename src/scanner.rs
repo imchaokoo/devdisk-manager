@@ -122,7 +122,7 @@ fn resolve_command(command: &str, find: impl Fn(&str) -> Option<String>) -> Opti
     })
 }
 
-fn find_command(command: &str) -> Option<String> {
+pub(crate) fn find_command(command: &str) -> Option<String> {
     env::split_paths(&env::var_os("PATH")?).find_map(|dir| {
         if !dir.is_absolute() {
             return None;

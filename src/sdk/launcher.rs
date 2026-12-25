@@ -145,3 +145,45 @@ pub fn inspect(root: &Path, tool: Tool, profile: &str) -> Result<&'static str> {
     }
     Ok(kind)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn slice(cpu: u32) -> [u8; 32] {
+        let mut bytes = [0; 32];
+        bytes[..4].copy_from_slice(&MACH64.to_le_bytes());
+        bytes[4..8].copy_from_slice(&cpu.to_le_bytes());
+        bytes[12..16].copy_from_slice(&2u32.to_le_bytes());
+        bytes
+    }
+
+    #[test]
+    fn thin_and_fat_macos_headers_must_match_the_requested_cpu() {
+        let tmp = tempfile::tempdir().unwrap();
+        let file = tmp.path().join("node");
+        fs::write(&file, slice(ARM64)).unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(&file, fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        assert!(check_header(&file, "mac-arm64").is_ok());
+        assert!(check_header(&file, "mac-x64").is_err());
+        assert!(check_header(&file, "windows-x64").is_err());
+        let mut bytes = [0; 112];
+        bytes[..4].copy_from_slice(&0xcafe_babeu32.to_be_bytes());
+        bytes[4..8].copy_from_slice(&2u32.to_be_bytes());
+        for (pos, cpu, offset) in [(8, X64, 48usize), (28, ARM64, 80)] {
+            bytes[pos..pos + 4].copy_from_slice(&cpu.to_be_bytes());
+            bytes[pos + 8..pos + 12].copy_from_slice(&(offset as u32).to_be_bytes());
+            bytes[offset..offset + 32].copy_from_slice(&slice(cpu));
+        }
+        fs::write(&file, bytes).unwrap();
+        for profile in ["mac-x64", "mac-arm64"] {
+            assert_eq!(check_header(&file, profile).unwrap(), "universal");
+        }
+        fs::write(&file, &bytes[..80]).unwrap();
+        assert!(check_header(&file, "mac-arm64").is_err());
+    }
+}

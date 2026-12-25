@@ -95,6 +95,8 @@ enum Action {
         #[arg(default_value = ".")]
         root: PathBuf,
     },
+    /// 只读查找本机常见 SDK 目录，无需开发盘
+    ScanSdks,
     /// 管理当前平台的 SDK 版本和导入校验
     Sdk {
         root: PathBuf,
@@ -245,6 +247,13 @@ fn main() -> Result<()> {
             let disk = Disk::discover(&root)?;
             let _lock = disk.lock(false)?;
             output::json(&disk)?;
+        }
+        Action::ScanSdks => {
+            let mut found = std::collections::BTreeMap::new();
+            for tool in sdk::Tool::ALL {
+                found.insert(tool, sdk::discover::candidates(tool)?);
+            }
+            output::json(&found)?;
         }
         Action::Sdk { root, action } => sdk::run(&Disk::open(&root)?, action)?,
         Action::Env { root, profile, sdk } => output::json(&session::Environment::with_pins(

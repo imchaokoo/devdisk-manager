@@ -1,7 +1,7 @@
 use crate::{
     apps, disk, eject,
     manifest::{nonce, Disk, Role},
-    migration, output, session, simulator,
+    migration, output, sdk, session, simulator,
     storage_scan::{self, Advice},
 };
 use anyhow::{bail, ensure, Result};
@@ -138,11 +138,98 @@ fn initialize() -> Result<Disk> {
     Disk::init(&path, role)
 }
 
+fn manage_sdk(disk: &Disk) -> Result<()> {
+    use sdk::{Action, Tool};
+    sdk::run(disk, Action::List)?;
+    println!("1 导入新版本    2 选择默认版本    3 取消选择    4 校验已导入版本");
+    let choice = ask("输入序号，回车返回")?;
+    if choice.is_empty() {
+        return Ok(());
+    }
+    ensure!(
+        matches!(choice.as_str(), "1" | "2" | "3" | "4"),
+        "无效操作"
+    );
+    for (index, tool) in Tool::ALL.iter().enumerate() {
+        println!("{}  {}", index + 1, tool.name());
+    }
+    let tool = Tool::ALL[select(Tool::ALL.len())?];
+    if choice == "3" {
+        sdk::run(
+            disk,
+            Action::Reset {
+                tool,
+                confirm: false,
+            },
+        )?;
+        if yes("取消该工具的版本选择？盘上的文件将保留。[y/N]")? {
+            sdk::run(
+                disk,
+                Action::Reset {
+                    tool,
+                    confirm: true,
+                },
+            )?;
+        }
+        return Ok(());
+    }
+    let version = ask("版本号（例如 21 或 22.22.0）")?;
+    if choice == "4" {
+        return sdk::run(disk, Action::Verify { tool, version });
+    }
+    if choice == "1" {
+        let dirs: Vec<_> = sdk::discover::candidates(tool)?.into_iter().collect();
+        for (i, path) in dirs.iter().enumerate() {
+            println!("{}  {:?}", i + 1, path);
+        }
+        let input = ask("输入序号，或已解压的 SDK 目录绝对路径")?;
+        let source = if let Ok(n) = input.parse::<usize>() {
+            ensure!((1..=dirs.len()).contains(&n), "序号超出范围");
+            dirs[n - 1].clone()
+        } else {
+            let path = PathBuf::from(input);
+            ensure!(path.is_absolute(), "请输入完整绝对路径");
+            path
+        };
+        let action = |confirm| Action::Import {
+            tool,
+            source: source.clone(),
+            version: version.clone(),
+            confirm,
+        };
+        sdk::run(disk, action(false))?;
+        if !yes("已检查来源和私密内容，确认复制并保留原件？[y/N]")? {
+            return Ok(());
+        }
+        sdk::run(disk, action(true))?;
+        println!("导入校验通过。可单独选择是否启用。");
+    }
+    let select_version = |confirm| Action::Use {
+        tool,
+        version: version.clone(),
+        confirm,
+    };
+    sdk::run(disk, select_version(false))?;
+    if yes("信任此版本并设为本平台后续开发终端的默认版本？[y/N]")? {
+        sdk::run(disk, select_version(true))?;
+    }
+    Ok(())
+}
+
 pub fn run() -> Result<()> {
     ensure!(io::stdin().is_terminal(), "interactive terminal required");
     let mut selected: Option<Disk> = None;
     loop {
-        println!("\nDevDisk Manager {}   当前目录 {:?}\n1 选择已连接的盘      2 初始化空目录       3 本机扫描与选择复制\n4 独立开发终端        5 克隆 Git 项目      6 弹出检查\n7 监听插入并询问      8 使用本地模拟盘     9 仅查看扫描结果\n10 无盘自检（仅用临时样例）\n0 退出",env!("CARGO_PKG_VERSION"),selected.as_ref().map(|d|&d.root));
+        println!(
+            "\nDevDisk Manager {}  当前目录 {:?}",
+            env!("CARGO_PKG_VERSION"),
+            selected.as_ref().map(|d| &d.root)
+        );
+        println!(" 1 选择已连接的盘    2 初始化空目录      3 本机扫描与选择复制");
+        println!(" 4 独立开发终端      5 克隆 Git 项目     6 弹出检查");
+        println!(" 7 监听插入并询问    8 使用本地模拟盘    9 仅查看扫描结果");
+        println!("10 无盘自检         11 管理 SDK 版本    12 查找本机 SDK");
+        println!(" 0 退出");
         let input = ask("请选择")?;
         if input == "0" {
             break;
@@ -164,13 +251,25 @@ pub fn run() -> Result<()> {
                     migration::batch::self_test()?;
                     println!("无盘自检通过。临时样例已清理，未测试物理硬盘。");
                 }
-                "3" | "4" | "5" | "6" => {
+                "12" => {
+                    for tool in sdk::Tool::ALL {
+                        let paths = sdk::discover::candidates(tool)?;
+                        if paths.is_empty() {
+                            println!("{}  未发现独立目录", tool.name());
+                        }
+                        for path in paths {
+                            println!("{}  {:?}", tool.name(), path);
+                        }
+                    }
+                }
+                "3" | "4" | "5" | "6" | "11" => {
                     if selected.is_none() {
                         selected = Some(pick()?)
                     }
                     let d = selected.as_ref().unwrap();
                     match input.as_str() {
                         "3" => migrate(d)?,
+                        "11" => manage_sdk(d)?,
                         "4" => {
                             session::run(d, &[], false)?;
                             if yes("确认信任此盘并启动独立终端？输入 exit 返回。[y/N]")?
