@@ -25,54 +25,55 @@ pub struct MigrationPlan {
 }
 
 pub fn build_plan(home: &Path, disk_root: &Path, report: &StorageReport) -> MigrationPlan {
-    let mut entries = Vec::new();
-    let mut copy_bytes = 0u64;
-    let mut review_bytes = 0u64;
-    let mut rebuildable_bytes = 0u64;
-    let mut kept_local_bytes = 0u64;
-    let mut blocked_entries = 0usize;
-    let mut blocked_reasons = Vec::new();
+    let mut plan = MigrationPlan {
+        disk_root: disk_root.to_path_buf(),
+        entries: Vec::new(),
+        copy_bytes: 0,
+        review_bytes: 0,
+        rebuildable_bytes: 0,
+        kept_local_bytes: 0,
+        blocked_entries: 0,
+        blocked_reasons: Vec::new(),
+    };
 
     for item in &report.entries {
         if !item.readable {
-            blocked_entries += 1;
-            blocked_reasons.push(format!(\"{}: source contains unreadable paths\", item.name));
+            block(&mut plan, format!("{}: source contains unreadable paths", item.name));
             continue;
         }
         if disk_root.starts_with(&item.path) {
-            blocked_entries += 1;
-            blocked_reasons.push(format!(\"{}: destination is inside source\", item.name));
+            block(&mut plan, format!("{}: destination is inside source", item.name));
             continue;
         }
+
         let relative = match item.path.strip_prefix(home) {
-            Ok(path) => path.to_path_buf(),
+            Ok(path) => path,
             Err(_) => {
-                blocked_entries += 1;
-                blocked_reasons.push(format!(\"{}: source is outside home directory\", item.name));
+                block(&mut plan, format!("{}: source is outside home directory", item.name));
                 continue;
             }
         };
 
         let (destination, action) = match item.advice {
             MigrationAdvice::CopyCandidate => {
-                copy_bytes = copy_bytes.saturating_add(item.bytes);
-                (disk_root.join("DevMac").join("Environment").join(&relative), "copy candidate")
+                plan.copy_bytes = plan.copy_bytes.saturating_add(item.bytes);
+                (disk_root.join("DevMac").join("Environment").join(relative), "copy candidate")
             }
             MigrationAdvice::ReviewRequired => {
-                review_bytes = review_bytes.saturating_add(item.bytes);
-                (disk_root.join("DevMac").join("Review").join(&relative), "manual review; not selected")
+                plan.review_bytes = plan.review_bytes.saturating_add(item.bytes);
+                (disk_root.join("DevMac").join("Review").join(relative), "manual review; not selected")
             }
             MigrationAdvice::CacheRebuildable => {
-                rebuildable_bytes = rebuildable_bytes.saturating_add(item.bytes);
-                (disk_root.join("DevMac").join("Cache").join(&relative), "optional cache; not selected")
+                plan.rebuildable_bytes = plan.rebuildable_bytes.saturating_add(item.bytes);
+                (disk_root.join("DevMac").join("Cache").join(relative), "optional cache; not selected")
             }
             MigrationAdvice::KeepLocal => {
-                kept_local_bytes = kept_local_bytes.saturating_add(item.bytes);
+                plan.kept_local_bytes = plan.kept_local_bytes.saturating_add(item.bytes);
                 (item.path.clone(), "keep local; never migrate automatically")
             }
         };
 
-        entries.push(PlanEntry {
+        plan.entries.push(PlanEntry {
             name: item.name.clone(),
             source: item.path.clone(),
             destination,
@@ -82,16 +83,12 @@ pub fn build_plan(home: &Path, disk_root: &Path, report: &StorageReport) -> Migr
         });
     }
 
-    MigrationPlan {
-        disk_root: disk_root.to_path_buf(),
-        entries,
-        copy_bytes,
-        review_bytes,
-        rebuildable_bytes,
-        kept_local_bytes,
-        blocked_entries,
-        blocked_reasons,
-    }
+    plan
+}
+
+fn block(plan: &mut MigrationPlan, reason: String) {
+    plan.blocked_entries += 1;
+    plan.blocked_reasons.push(reason);
 }
 
 pub fn render_text(plan: &MigrationPlan) -> String {
@@ -101,12 +98,13 @@ pub fn render_text(plan: &MigrationPlan) -> String {
     out.push_str("------------------------------------------------------------\n");
     for entry in &plan.entries {
         out.push_str(&format!(
-            "{:<30} {:>10}  {}\n  from: {}\n  to:   {}\n",
+            "{:<30} {:>10}  {}\n  from: {}\n  to:   {}\n  advice: {}\n",
             entry.name,
             crate::storage_scan::format_bytes(entry.bytes),
             entry.action,
             entry.source.display(),
-            entry.destination.display()
+            entry.destination.display(),
+            entry.advice.label()
         ));
     }
     out.push_str("------------------------------------------------------------\n");
@@ -115,7 +113,9 @@ pub fn render_text(plan: &MigrationPlan) -> String {
     out.push_str(&format!("Rebuildable cache: {}\n", crate::storage_scan::format_bytes(plan.rebuildable_bytes)));
     out.push_str(&format!("Kept local: {}\n", crate::storage_scan::format_bytes(plan.kept_local_bytes)));
     out.push_str(&format!("Blocked paths: {}\n", plan.blocked_entries));
-    for reason in &plan.blocked_reasons { out.push_str(&format!("  BLOCKED: {}\n", reason)); }
+    for reason in &plan.blocked_reasons {
+        out.push_str(&format!("  BLOCKED: {}\n", reason));
+    }
     out
 }
 
@@ -128,7 +128,9 @@ pub fn render_json(plan: &MigrationPlan) -> String {
         plan.copy_bytes, plan.review_bytes, plan.rebuildable_bytes, plan.kept_local_bytes, plan.blocked_entries
     ));
     for (index, entry) in plan.entries.iter().enumerate() {
-        if index > 0 { out.push(','); }
+        if index > 0 {
+            out.push(',');
+        }
         out.push_str("\n    {\n      \"name\": \"");
         out.push_str(&escape(&entry.name));
         out.push_str("\",\n      \"source\": \"");
@@ -143,7 +145,14 @@ pub fn render_json(plan: &MigrationPlan) -> String {
         out.push_str(entry.advice.label());
         out.push_str("\"\n    }");
     }
-    out.push_str("\n  ]\n}\n");
+    out.push_str("\n  ],\n  \"blockedReasons\": [");
+    for (index, reason) in plan.blocked_reasons.iter().enumerate() {
+        if index > 0 {
+            out.push(',');
+        }
+        out.push_str(&format!("\"{}\"", escape(reason)));
+    }
+    out.push_str("]\n}\n");
     out
 }
 
@@ -169,7 +178,15 @@ mod tests {
     use crate::storage_scan::{DataKind, StorageEntry};
 
     fn entry(name: &str, path: &str, bytes: u64, advice: MigrationAdvice) -> StorageEntry {
-        StorageEntry { name: name.into(), path: PathBuf::from(path), kind: DataKind::Development, advice, bytes, files: 1, readable: true }
+        StorageEntry {
+            name: name.into(),
+            path: PathBuf::from(path),
+            kind: DataKind::Development,
+            advice,
+            bytes,
+            files: 1,
+            readable: true,
+        }
     }
 
     #[test]
@@ -180,7 +197,9 @@ mod tests {
                 entry("codex", "/home/user/.codex", 200, MigrationAdvice::ReviewRequired),
                 entry("npmrc", "/home/user/.npmrc", 300, MigrationAdvice::KeepLocal),
                 entry("cache", "/home/user/.npm", 400, MigrationAdvice::CacheRebuildable),
-            ], total_bytes: 1000, unreadable_entries: 0,
+            ],
+            total_bytes: 1000,
+            unreadable_entries: 0,
         };
         let plan = build_plan(Path::new("/home/user"), Path::new("/Volumes/DevDisk"), &report);
         assert_eq!(plan.copy_bytes, 100);
@@ -191,7 +210,11 @@ mod tests {
 
     #[test]
     fn paths_outside_home_are_blocked() {
-        let report = StorageReport { entries: vec![entry("outside", "/Applications/Tool.app", 99, MigrationAdvice::CopyCandidate)], total_bytes: 99, unreadable_entries: 0 };
+        let report = StorageReport {
+            entries: vec![entry("outside", "/Applications/Tool.app", 99, MigrationAdvice::CopyCandidate)],
+            total_bytes: 99,
+            unreadable_entries: 0,
+        };
         let plan = build_plan(Path::new("/home/user"), Path::new("/Volumes/DevDisk"), &report);
         assert_eq!(plan.blocked_entries, 1);
         assert!(plan.entries.is_empty());
@@ -202,7 +225,11 @@ mod tests {
     fn unreadable_sources_are_blocked() {
         let mut item = entry("workspace", "/home/user/workspace", 10, MigrationAdvice::CopyCandidate);
         item.readable = false;
-        let report = StorageReport { entries: vec![item], total_bytes: 10, unreadable_entries: 1 };
+        let report = StorageReport {
+            entries: vec![item],
+            total_bytes: 10,
+            unreadable_entries: 1,
+        };
         let plan = build_plan(Path::new("/home/user"), Path::new("/Volumes/DevDisk"), &report);
         assert_eq!(plan.copy_bytes, 0);
         assert_eq!(plan.blocked_entries, 1);
@@ -210,15 +237,23 @@ mod tests {
 
     #[test]
     fn destination_inside_source_is_blocked() {
-        let report = StorageReport { entries: vec![entry("workspace", "/home/user/workspace", 10, MigrationAdvice::CopyCandidate)], total_bytes: 10, unreadable_entries: 0 };
+        let report = StorageReport {
+            entries: vec![entry("workspace", "/home/user/workspace", 10, MigrationAdvice::CopyCandidate)],
+            total_bytes: 10,
+            unreadable_entries: 0,
+        };
         let plan = build_plan(Path::new("/home/user"), Path::new("/home/user/workspace/DevDisk"), &report);
         assert_eq!(plan.copy_bytes, 0);
         assert_eq!(plan.blocked_entries, 1);
     }
 
     #[test]
-    fn json_contains_source_destination_and_summary() {
-        let report = StorageReport { entries: vec![entry("workspace", "/home/user/workspace", 10, MigrationAdvice::CopyCandidate)], total_bytes: 10, unreadable_entries: 0 };
+    fn json_contains_source_destination_and_advice() {
+        let report = StorageReport {
+            entries: vec![entry("workspace", "/home/user/workspace", 10, MigrationAdvice::CopyCandidate)],
+            total_bytes: 10,
+            unreadable_entries: 0,
+        };
         let plan = build_plan(Path::new("/home/user"), Path::new("/Volumes/DevDisk"), &report);
         let json = render_json(&plan);
         assert!(json.contains("copyBytes"));
