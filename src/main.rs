@@ -3,6 +3,7 @@ mod device;
 mod disk;
 mod manifest;
 mod migration;
+mod migration_plan;
 mod output;
 mod scanner;
 mod simulator;
@@ -28,6 +29,26 @@ fn main() {
             }
             println!("\\nApplications found: {}", apps.len());
             Ok(())
+        }
+        "plan" => {
+            let values: Vec<String> = args.collect();
+            let disk_root = values.iter().find(|value| !value.starts_with("--"))
+                .map(PathBuf::from).unwrap_or_else(|| PathBuf::from("./DevDisk"));
+            let home = std::env::var_os("HOME").map(PathBuf::from)
+                .ok_or_else(|| "HOME environment variable is not set".to_string());
+            match home {
+                Ok(home) => {
+                    let report = storage_scan::scan_home_at(&home);
+                    let plan = migration_plan::build_plan(&home, &disk_root, &report);
+                    if values.iter().any(|value| value == "--json") {
+                        print!("{}", migration_plan::render_json(&plan));
+                    } else {
+                        print!("{}", migration_plan::render_text(&plan));
+                    }
+                    Ok(())
+                }
+                Err(error) => Err(error),
+            }
         }
         "scan-storage" => {
             let report = storage_scan::scan_home();
@@ -96,6 +117,7 @@ fn main() {
             println!("  doctor                         Inspect host, tools and disks");
             println!("  scan                           Scan development tools and versions");
             println!("  scan-storage [--json]          Inventory selected home folders and storage usage");
+            println!("  plan [DISK_ROOT] [--json]      Build a read-only migration plan and space estimate");
             println!("  scan-apps                      Scan individual macOS .app bundle sizes");
             println!("  init [PATH]                    Initialize a DevDisk layout");
             println!("  validate [PATH]                Validate a DevDisk layout");
