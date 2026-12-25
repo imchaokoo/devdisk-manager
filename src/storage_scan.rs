@@ -57,7 +57,6 @@ struct ScanTarget { name: &'static str, relative: &'static str, kind: DataKind, 
 const TARGETS: &[ScanTarget] = &[
     ScanTarget { name: "User Applications", relative: "Applications", kind: DataKind::Application, advice: MigrationAdvice::ReviewRequired },
     ScanTarget { name: "Workspace", relative: "workspace", kind: DataKind::Project, advice: MigrationAdvice::CopyCandidate },
-    ScanTarget { name: "Development", relative: "development", kind: DataKind::Development, advice: MigrationAdvice::CopyCandidate },
     ScanTarget { name: "Flutter SDK", relative: "development/flutter-3.44.7", kind: DataKind::Development, advice: MigrationAdvice::ReviewRequired },
     ScanTarget { name: "NVM Node installations", relative: ".nvm", kind: DataKind::Development, advice: MigrationAdvice::ReviewRequired },
     ScanTarget { name: "Rust toolchains", relative: ".rustup", kind: DataKind::Development, advice: MigrationAdvice::ReviewRequired },
