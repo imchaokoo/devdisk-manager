@@ -41,3 +41,8 @@ The current version does not format disks, move user files, modify system config
 ## Development
 
 Rust stable is recommended. No third-party Rust dependencies are currently required.
+
+
+## Continuous integration
+
+GitHub Actions checks formatting, compilation, tests, and Clippy on Ubuntu, macOS, and Windows for pushes and pull requests.
