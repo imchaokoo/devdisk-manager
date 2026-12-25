@@ -1,48 +1,64 @@
 # DevDisk Manager
 
-Cross-platform portable development environment manager for macOS (Apple Silicon and Intel) and Windows 11.
+一块 SSD 在 Apple Silicon Mac、Intel Mac 和 Windows 11 x64 之间切换开发。0.2.0 是 Rust 命令行预览版，带中文交互菜单。默认保留原件，首次使用可以先跑模拟盘。
 
-## Status
+[Windows 和 Linux 检查](https://github.com/imchaokoo/devdisk-manager/actions/workflows/rust-ci.yml) · [Mac 原生检查和通用包](https://github.com/imchaokoo/devdisk-manager/actions/workflows/macos-native.yml) · [迁移与恢复指南](docs/usage.md)
 
-- Version: 0.1.0
-- Stage: Rust CLI core and local simulator
-- Target hosts: macOS ARM64, macOS x86_64, Windows x86_64
-- Physical SSD: not yet available; physical migration and eject operations are intentionally not implemented.
+## 快速试用
 
-## Current commands
+从 GitHub Actions 的一次成功构建下载对应的 Artifact，解压到电脑内置盘。Windows 选择 `devdisk-windows-x64`。Mac 的通用包内有一层 `.tar.gz`，解压后保留整个 DevDisk 目录。Mac 二进制使用本地临时签名，未经 Apple 公证。系统拦截时请核实来源或从源码构建。
 
-```bash
-cargo check
-cargo test
-cargo run -- doctor
-cargo run -- scan
-cargo run -- simulate --root ./simulator
+| 操作 | Mac | Windows |
+| --- | --- | --- |
+| 打开中文菜单 | 双击 DevDisk.command | 双击 DevDisk.cmd |
+| 持续检测插入 | 双击 Watch.command | 双击 Watch.cmd |
+| 停止检测 | 在监听窗口按 Ctrl+C | 在监听窗口按 Ctrl+C |
+
+首次无盘试用建议选 **9** 查看本机占用，再选 **8** 建立模拟盘，选 **4** 打开独立终端，用 `exit` 返回，最后选 **6** 检查占用。模拟盘使用本机磁盘空间，剩余空间紧张时跳过实际复制。
+
+启动监听后，程序每 3 秒检查一次。识别到匹配的开发盘时显示路径、平台和盘 ID。输入 `y` 才打开独立开发终端。退出后不会修改原终端的 PATH 或系统启动设置。监听只在窗口开启期间运行，程序不会把自己加入登录项。
+
+## 实盘方案
+
+先完成独立备份。对 1 TB 盘，一个可调整的起点是 500 GB APFS 的 DevMac、350 GB NTFS 的 DevWin 和 150 GB exFAT 的 Shared。按工具和模型大小调整。程序只在用户选定的现有卷下创建目录，不改分区表，不格式化，不设置加密。
+
+| 卷 | 初始化方式 | 主要目录 |
+| --- | --- | --- |
+| DevMac | Mac 上菜单 2，指定 `/Volumes/DevMac/DevDisk`，选开发分区 | `DevMac/mac-arm64` 和 `DevMac/mac-x64` |
+| DevWin | Windows 上菜单 2，指定实际盘符下的 `E:\DevDisk`，选开发分区 | `DevWin/windows-x64` |
+| Shared | 任一系统菜单 2，指定该分区的 DevDisk 子目录，选共享分区 | `Shared/Documents`、`Models`、`Transfers` |
+
+不同卷独立标识。共享卷仅作数据交换，不会自动启用开发工具。每个平台拥有独立的 Projects、SDK、Apps、Cache、Imports 和 Templates。GitHub 或 GitLab 保存已推送的项目变更，每个平台使用单独克隆。不会自动推送、合并或转移未提交文件。
+
+## 能力和限制
+
+- 应用与工具扫描、存储分类、导入 Mac 的 du 报告和本地 JSON 导出。扫描报告可能包含本机路径，请勿提交到公开仓库。
+- 可预览空间、选择复制、校验备份和恢复到新目录。复制不会释放内置盘空间。没有自动删除源数据的命令。
+- 支持选定 Mac IDE 的应用包复制及签名验证。Windows 安装型软件、系统级工具、驱动、Docker 虚拟机和数据库保持本机。SDK、便携程序和服务需要按平台准备。
+- 支持三类单文件配置的备份、应用和离线回滚。只把确认不含隐私的模板放上盘。程序不自动安装或运行 MCP 服务及 Skills。
+- 弹出前检查本程序会话，显式确认后请求系统弹出。第三方程序占用和多分区实际移除以系统提示为准，程序不会强制卸载。
+- 模拟测试和构建通过不代表实盘完成验收。仍需验证特定硬盘盒的热插拔、长时间读写、休眠唤醒和目标系统兼容性。
+
+## 从源码构建
+
+使用 Rust 1.86 或更高版本，无需安装 Node 或桌面前端。第一次构建需要下载 Cargo 锁定的依赖。
+
+```sh
+cargo build --release --locked
+cargo run --locked -- menu
+cargo run --locked -- simulate --root ./simulator
+cargo run --locked -- validate ./simulator
+cargo run --locked -- env ./simulator --profile mac-arm64
+cargo run --locked -- watch --root ./simulator --once
 ```
 
-## Current capabilities
+本地开发检查使用稳定版 Rust。
 
-- Detect host OS, architecture, hostname, and OS version.
-- Scan selected development CLI tools available on PATH.
-- Check conventional DevDisk mount candidates.
-- Create a local simulator directory and marker manifest.
+```sh
+cargo fmt --all -- --check
+cargo check --locked --all-targets
+cargo test --locked --all-targets
+cargo clippy --locked --all-targets -- -D warnings
+```
 
-## Safety boundary
-
-The current version does not format disks, move user files, modify system configuration, install software, or eject physical disks. The simulator only creates directories beneath the explicitly selected local path.
-
-## Planned capabilities
-
-1. Broader software discovery (GUI applications, package managers, SDKs).
-2. Versioned environment manifests and host profiles.
-3. Read-only migration planning, followed by verified copy and rollback.
-4. Platform-specific safe-eject checks.
-5. Tauri desktop UI after the Rust core stabilizes.
-
-## Development
-
-Rust stable is recommended. No third-party Rust dependencies are currently required.
-
-
-## Continuous integration
-
-GitHub Actions checks formatting, compilation, tests, and Clippy on Ubuntu, macOS, and Windows for pushes and pull requests.
+Windows 和 Ubuntu 的常规 CI 与 Mac 原生检查独立运行。Mac 工作流支持手动触发。每个可用的 Mac 构建机都会编译两种架构并打成通用包，测试则在该机器的原生架构上执行。
