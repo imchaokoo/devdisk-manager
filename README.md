@@ -7,7 +7,7 @@ Cross-platform portable development environment manager for macOS (Apple Silicon
 - Version: 0.1.0
 - Stage: Rust CLI core and local simulator
 - Target hosts: macOS ARM64, macOS x86_64, Windows x86_64
-- Physical SSD: not yet available; physical migration and eject operations are intentionally not implemented.
+- Physical SSD: pending user hardware validation; physical migration and eject operations must not be considered production-ready until tested on-device.
 
 ## Current commands
 
@@ -16,13 +16,17 @@ cargo check
 cargo test
 cargo run -- doctor
 cargo run -- scan
+cargo run -- scan-storage
+cargo run -- scan-storage --json
 cargo run -- simulate --root ./simulator
 ```
 
 ## Current capabilities
 
 - Detect host OS, architecture, hostname, and OS version.
-- Scan selected development CLI tools available on PATH.
+- Scan selected development CLI tools available on PATH, including Python/pip aliases and Xcode/database clients.
+- Inventory selected project, AI-tool, SDK/cache, and application-support folders with byte/file totals and migration-safety classifications.
+- Export the storage inventory as JSON with `scan-storage --json`.
 - Check conventional DevDisk mount candidates.
 - Create a local simulator directory and marker manifest.
 
