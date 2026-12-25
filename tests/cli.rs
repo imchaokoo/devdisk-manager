@@ -169,3 +169,87 @@ fn refuse_unsafe_arguments_without_writing() {
         .success());
     assert!(!invoke(home, &["init", "simulator"]).status.success());
 }
+
+#[test]
+fn home_plan_is_read_only_and_projects_each_platform() {
+    let temp = tempfile::tempdir().unwrap();
+    let home = temp.path();
+    for file in [
+        "workspace/笔记.md",
+        ".nvm/tool",
+        ".gradle/caches/archive",
+        ".cargo/credentials.toml",
+    ] {
+        let path = home.join(file);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, "test").unwrap();
+    }
+    for (profile, base) in [
+        ("mac-arm64", "DevMac"),
+        ("mac-x64", "DevMac"),
+        ("windows-x64", "DevWin"),
+    ] {
+        let args = ["plan", "disk", "--home", ".", "--profile", profile, "--json"];
+        let plan = ok(home, &args);
+        assert_eq!(plan["profile"], profile);
+        let summary = &plan["summary"];
+        for key in [
+            "copyBytes",
+            "reviewBytes",
+            "keptLocalBytes",
+            "rebuildableBytes",
+        ] {
+            assert_eq!(summary[key], 4);
+        }
+        assert_eq!(summary["blockedEntries"], 0);
+        let items = plan["entries"].as_array().unwrap();
+        let candidate = items.iter().find(|i| i["name"] == "Workspace").unwrap();
+        let dest = Path::new(candidate["destination"].as_str().unwrap());
+        let suffix = Path::new(base).join(profile).join("Imports/workspace");
+        assert!(dest.ends_with(suffix));
+        for i in items {
+            if i["advice"] == "keep local" {
+                assert_eq!(i["source"], i["destination"]);
+            }
+        }
+        assert!(!home.join("disk").exists());
+    }
+    let report = ok(home, &["plan", "workspace/disk", "--home", ".", "--json"]);
+    assert_eq!(report["summary"]["blockedEntries"], 1);
+    assert_eq!(report["summary"]["copyBytes"], 0);
+    assert_eq!(report["blockedReasons"].as_array().unwrap().len(), 1);
+    assert!(!home.join("workspace/disk").exists());
+    assert!(!invoke(home, &["plan", "--profile", "../x", "--home", "."])
+        .status
+        .success());
+}
+
+#[test]
+fn apps_are_independent_of_other_storage() {
+    let temp = tempfile::tempdir().unwrap();
+    let home = temp.path();
+    fs::create_dir_all(home.join("Applications/Test.app")).unwrap();
+    fs::write(home.join("Applications/Test.app/readme"), "abc").unwrap();
+    fs::create_dir(home.join("books")).unwrap();
+    let report = ok(home, &["scan-apps", "--home", ".", "--json"]);
+    assert_eq!(report["total_bytes"], 3);
+    assert_eq!(report["entries"].as_array().unwrap().len(), 1);
+    assert_eq!(report["entries"][0]["name"], "Test");
+}
+
+#[cfg(unix)]
+#[test]
+fn partial_sources_and_aliased_destinations_are_blocked() {
+    use std::os::unix::fs::symlink;
+    let temp = tempfile::tempdir().unwrap();
+    let home = temp.path();
+    fs::create_dir_all(home.join("workspace/nested")).unwrap();
+    fs::create_dir(home.join("books")).unwrap();
+    symlink(home.join("workspace"), home.join("alias")).unwrap();
+    symlink(home, home.join("books/loop")).unwrap();
+    let plan = ok(home, &["plan", "alias/nested/dev", "--home", ".", "--json"]);
+    assert_eq!(plan["summary"]["blockedEntries"], 2);
+    assert_eq!(plan["summary"]["copyBytes"], 0);
+    assert!(plan["entries"].as_array().unwrap().is_empty());
+    assert!(!home.join("workspace/nested/dev").exists());
+}

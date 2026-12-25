@@ -47,6 +47,9 @@ const TARGETS: &[Target] = &[
         ReviewRequired,
     ),
     ("SDK", "sdk", "SDK", ReviewRequired),
+    ("NVM", ".nvm", "SDK", ReviewRequired),
+    ("Rust toolchains", ".rustup", "SDK", ReviewRequired),
+    ("Python environments", "venvs", "SDK", ReviewRequired),
     ("Knowledge", "知识库", "Documents", CopyCandidate),
     ("Books", "books", "Documents", CopyCandidate),
     ("Backups", "backups", "Archives", ReviewRequired),
@@ -97,6 +100,7 @@ const TARGETS: &[Target] = &[
     ),
     ("Gradle", ".gradle/caches", "Cache", CacheRebuildable),
     ("npm", ".npm/_cacache", "Cache", CacheRebuildable),
+    ("npm settings", ".npmrc", "Credentials", KeepLocal),
     (
         "npm (Windows)",
         "AppData/Local/npm-cache/_cacache",
@@ -104,6 +108,13 @@ const TARGETS: &[Target] = &[
         CacheRebuildable,
     ),
     ("Cargo", ".cargo/registry", "Cache", CacheRebuildable),
+    ("Cargo Git", ".cargo/git", "Cache", CacheRebuildable),
+    (
+        "Cargo credentials",
+        ".cargo/credentials.toml",
+        "Credentials",
+        KeepLocal,
+    ),
     ("Pub", ".pub-cache", "SDK and cache", ReviewRequired),
     (
         "Pub (Windows)",
@@ -168,7 +179,7 @@ pub fn home() -> Result<PathBuf> {
     guard::directory(&path)
 }
 fn summarize(mut entries: Vec<Entry>, estimated: bool) -> Report {
-    entries.sort_by_key(|e| std::cmp::Reverse(e.bytes));
+    entries.sort_by(|a, b| b.bytes.cmp(&a.bytes).then_with(|| a.name.cmp(&b.name)));
     let mut report = Report {
         entries,
         total_bytes: 0,
@@ -241,7 +252,18 @@ pub fn scan(home: &Path, include_system: bool) -> Result<Report> {
             skipped,
         });
     }
-    for path in scanner::applications(&home, include_system) {
+    entries.extend(app_entries(&home, include_system));
+    Ok(summarize(entries, false))
+}
+
+pub fn scan_apps(home: &Path, include_system: bool) -> Result<Report> {
+    let home = guard::directory(home)?;
+    Ok(summarize(app_entries(&home, include_system), false))
+}
+
+fn app_entries(home: &Path, include_system: bool) -> Vec<Entry> {
+    let mut entries = Vec::new();
+    for path in scanner::applications(home, include_system) {
         let (bytes, files, skipped) = size(&path);
         entries.push(Entry {
             name: scanner::app_name(&path),
@@ -253,7 +275,7 @@ pub fn scan(home: &Path, include_system: bool) -> Result<Report> {
             skipped,
         });
     }
-    Ok(summarize(entries, false))
+    entries
 }
 
 // Import only known du -h rows. Never open a path read from a report.
@@ -384,8 +406,13 @@ mod tests {
         let r = scan(root.path(), false).unwrap();
         assert_eq!(
             (r.entries.len(), r.total_bytes, r.candidate_bytes),
-            (4, 20, 5)
+            (5, 25, 5)
         );
+        for entry in &r.entries {
+            if matches!(entry.category, "Credentials" | "AI and credentials") {
+                assert_eq!(entry.advice, KeepLocal);
+            }
+        }
         assert_eq!(format_bytes(1024), "1.0 KiB");
     }
     #[cfg(unix)]
@@ -406,6 +433,24 @@ mod tests {
             (256, 1, 0)
         );
     }
+    #[test]
+    fn app_inventory_is_sorted_and_excludes_links_and_other_targets() {
+        let root = tempfile::tempdir().unwrap();
+        let apps = root.path().join("Applications");
+        for (name, data) in [("Small.app", "a"), ("Large.app", "abc")] {
+            fs::create_dir_all(apps.join(name)).unwrap();
+            fs::write(apps.join(name).join("file"), data).unwrap();
+        }
+        fs::create_dir(root.path().join("workspace")).unwrap();
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(apps.join("Small.app"), apps.join("Alias.app")).unwrap();
+        let report = scan_apps(root.path(), false).unwrap();
+        assert_eq!(report.entries.len(), 2);
+        assert_eq!(report.entries[0].name, "Large");
+        assert_eq!(report.total_bytes, 4);
+        assert_eq!(report.candidate_bytes, 0);
+    }
+
     #[test]
     fn audit_is_redacted_and_only_counts_leaf_rows() {
         let r=audit(" 3G\t/Users/demo/Applications\n1.5G\t/Users/demo/Applications/IntelliJ IDEA.app\n1G\t/Users/demo/workspace\n1G\t/Users/demo/workspace\n2G\t/Users/demo/.npm\n1G\t/Users/demo/.npm/_cacache").unwrap();

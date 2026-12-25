@@ -7,6 +7,7 @@ mod guard;
 mod manifest;
 mod menu;
 mod migration;
+mod migration_plan;
 mod output;
 mod scanner;
 mod session;
@@ -55,6 +56,13 @@ enum Action {
     Scan {
         #[arg(long)]
         versions: bool,
+        #[arg(long)]
+        json: bool,
+    },
+    /// 仅统计应用大小，按占用空间降序排列
+    ScanApps {
+        #[arg(long)]
+        home: Option<PathBuf>,
         #[arg(long)]
         json: bool,
     },
@@ -113,10 +121,16 @@ enum Action {
         #[arg(long)]
         confirm: bool,
     },
-    /// 只读预估容量和未通过检查的条目
+    /// plan [盘根目录] 预估整机迁移，plan 来源 目标 逐项检查单个目录
     Plan {
-        source: PathBuf,
-        destination: PathBuf,
+        root_or_source: Option<PathBuf>,
+        destination: Option<PathBuf>,
+        #[arg(long, conflicts_with = "destination")]
+        home: Option<PathBuf>,
+        #[arg(long, conflicts_with = "destination")]
+        profile: Option<String>,
+        #[arg(long)]
+        json: bool,
     },
     /// 校验备份文件及目录
     Verify { path: PathBuf },
@@ -174,6 +188,16 @@ fn main() -> Result<()> {
             }
             output::tools(&tools);
         }
+        Action::ScanApps { home, json } => {
+            let report = match home {
+                Some(path) => storage_scan::scan_apps(&path, false)?,
+                None => storage_scan::scan_apps(&storage_scan::home()?, true)?,
+            };
+            if json {
+                return output::json(&report);
+            }
+            output::storage(&report);
+        }
         Action::ScanStorage { home, audit, json } => {
             let report = if let Some(path) = audit {
                 storage_scan::audit(std::str::from_utf8(&guard::small_file(
@@ -214,9 +238,20 @@ fn main() -> Result<()> {
             confirm,
         } => session::clone_project(&Disk::open(&root)?, &url, &name, confirm)?,
         Action::Plan {
-            source,
+            root_or_source,
             destination,
-        } => output::json(&migration::plan(&source, &destination, false)?)?,
+            home,
+            profile,
+            json,
+        } => {
+            if let Some(destination) = destination {
+                let source = root_or_source.ok_or_else(|| anyhow::anyhow!("missing source"))?;
+                output::json(&migration::plan(&source, &destination, false)?)?;
+            } else {
+                let root = root_or_source.unwrap_or_else(|| PathBuf::from("./DevDisk"));
+                migration_plan::preview(&root, home.as_deref(), profile.as_deref(), json)?;
+            }
+        }
         Action::Verify { path } => output::json(&migration::verify(&path)?)?,
         Action::Restore {
             source,

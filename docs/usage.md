@@ -22,6 +22,19 @@ devdisk-manager scan-storage --audit ./mac_storage_audit.txt
 
 `partial_entries` 和 `skipped` 表示无法完整统计的条目。只统计选中的路径，不能据此推算整盘已占用或能立即释放的空间。
 
+## 迁移容量预览
+
+```sh
+devdisk-manager scan-apps
+devdisk-manager plan
+devdisk-manager plan /Volumes/DevMac/DevDisk --json
+devdisk-manager plan ./simulator --home ./demo-home --profile windows-x64 --json
+```
+
+`plan` 接受零个或一个位置参数时，按本机目录估算容量。默认目标为当前目录下的 DevDisk，允许目标尚不存在。预览中的 `--profile` 可选 mac-arm64、mac-x64、windows-x64。目标平台默认跟随本机，在 Linux 模拟时默认 mac-arm64。已有标记的卷必须支持所选平台。指定 `--home` 时使用已有的演练目录，跳过系统应用目录。
+
+JSON 的 `summary` 包含候选、待复核、可重建、留在本机的字节数和被拦截的项数。扫描不完整、用户目录外的应用及目标嵌套在源下的项列入 `blockedReasons`。候选值仅用于估算，遇到 Git 仓库、密钥文件、空间不足等情况仍会在逐目录检查时阻止复制。预估路径仅供参考。第二个位置参数出现时，命令按下文单目录模式检查来源和目标。
+
 ## 创建和识别
 
 ```sh

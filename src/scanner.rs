@@ -20,7 +20,6 @@ const TOOLS: &[(&str, &str, &str, &[&str])] = &[
     ("npm", "Package manager", "npm", &["--version"]),
     ("pnpm", "Package manager", "pnpm", &["--version"]),
     ("Python", "Runtime", "python", &["--version"]),
-    ("Python 3", "Runtime", "python3", &["--version"]),
     ("pip", "Package manager", "pip", &["--version"]),
     ("Rust", "Language toolchain", "rustc", &["--version"]),
     ("Cargo", "Build tool", "cargo", &["--version"]),
@@ -50,7 +49,7 @@ pub fn scan(versions: bool) -> Vec<SoftwareInfo> {
     let mut tools: Vec<_> = TOOLS
         .iter()
         .map(|(name, category, command, version_args)| {
-            let executable = find_command(command);
+            let executable = resolve_command(command, find_command);
             let version = executable
                 .as_ref()
                 .filter(|_| versions)
@@ -113,6 +112,14 @@ fn command_version(executable: &str, args: &[&str]) -> Option<String> {
         .map(str::trim)
         .find(|s| !s.is_empty())
         .map(|s| s.chars().filter(|c| !c.is_control()).take(180).collect())
+}
+
+fn resolve_command(command: &str, find: impl Fn(&str) -> Option<String>) -> Option<String> {
+    find(command).or_else(|| match command {
+        "python" => find("python3"),
+        "pip" => find("pip3"),
+        _ => None,
+    })
 }
 
 fn find_command(command: &str) -> Option<String> {
@@ -262,6 +269,16 @@ fn app_version(path: &Path) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn prefer_exact_commands_and_fall_back_to_python3_and_pip3() {
+        for name in ["python", "pip"] {
+            let exact = resolve_command(name, |s| Some(s.to_owned()));
+            assert_eq!(exact.as_deref(), Some(name));
+            let alias = resolve_command(name, |s| s.ends_with('3').then(|| s.to_owned()));
+            assert_eq!(alias, Some(format!("{name}3")));
+        }
+    }
+
     #[test]
     fn finds_an_ide_and_its_version_without_executing_it() {
         let tmp = tempfile::tempdir().unwrap();

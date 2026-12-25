@@ -56,6 +56,16 @@ pub struct Disk {
     pub root: PathBuf,
     pub marker: Marker,
 }
+
+pub fn profile_path(root: &Path, profile: &str) -> Result<PathBuf> {
+    let base = match profile {
+        "mac-arm64" | "mac-x64" => "DevMac",
+        "windows-x64" => "DevWin",
+        _ => bail!("unsupported development host"),
+    };
+    Ok(root.join(base).join(profile))
+}
+
 pub fn nonce() -> String {
     format!(
         "{}-{}",
@@ -170,16 +180,12 @@ impl Disk {
     }
 
     pub fn profile(&self, profile: &str) -> Result<PathBuf> {
-        let base = match profile {
-            "mac-arm64" | "mac-x64" => "DevMac",
-            "windows-x64" => "DevWin",
-            _ => bail!("unsupported development host"),
-        };
+        let relative = profile_path(Path::new(""), profile)?;
         ensure!(
             self.marker.role.supports(profile),
             "wrong platform or data-only volume"
         );
-        let path = guard::checked(&self.root, &Path::new(base).join(profile))
+        let path = guard::checked(&self.root, &relative)
             .context("missing profile, use a freshly initialized directory")?;
         for child in ["Projects", "Apps", "SDK", "Cache", "Imports", "Templates"] {
             guard::directory(&path.join(child))?;
