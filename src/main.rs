@@ -19,7 +19,11 @@ fn main() {
         }
         "scan-storage" => {
             let report = storage_scan::scan_home();
-            println!("\\n=== Storage inventory (home + macOS Applications) ===");
+            if args.any(|arg| arg == "--json") {
+                print!("{}", storage_scan::json_report(&report));
+                return;
+            }
+            println!("\n=== Storage inventory (home + macOS Applications) ===");
             for entry in &report.entries {
                 println!("{:<26} {:>10} {:>8}  {:<22} {}{}",
                     entry.name,
@@ -29,7 +33,7 @@ fn main() {
                     entry.advice.label(),
                     if entry.readable { "" } else { " [PARTIAL: permission/read error]" });
             }
-            println!("\\nScanned total: {}", storage_scan::format_bytes(report.total_bytes));
+            println!("\nScanned total: {}", storage_scan::format_bytes(report.total_bytes));
             println!("Entries with read errors: {}", report.unreadable_entries);
             println!("Note: this is a non-overlapping inventory of selected paths, not the full disk usage.");
             Ok(())
@@ -79,7 +83,7 @@ fn main() {
             println!("DevDisk Manager");
             println!("  doctor                         Inspect host, tools and disks");
             println!("  scan                           Scan development tools and versions");
-            println!("  scan-storage                   Inventory selected home folders and storage usage");
+            println!("  scan-storage [--json]          Inventory selected home folders and storage usage");
             println!("  init [PATH]                    Initialize a DevDisk layout");
             println!("  validate [PATH]                Validate a DevDisk layout");
             println!("  copy <SOURCE> <DESTINATION>    Copy and verify; source is preserved");
