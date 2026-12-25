@@ -189,7 +189,15 @@ fn home_plan_is_read_only_and_projects_each_platform() {
         ("mac-x64", "DevMac"),
         ("windows-x64", "DevWin"),
     ] {
-        let args = ["plan", "disk", "--home", ".", "--profile", profile, "--json"];
+        let args = [
+            "plan",
+            "disk",
+            "--home",
+            ".",
+            "--profile",
+            profile,
+            "--json",
+        ];
         let plan = ok(home, &args);
         assert_eq!(plan["profile"], profile);
         let summary = &plan["summary"];
