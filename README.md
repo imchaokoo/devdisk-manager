@@ -18,6 +18,8 @@ cargo run -- doctor
 cargo run -- scan
 cargo run -- scan-storage
 cargo run -- scan-storage --json
+cargo run -- plan /Volumes/DevDisk
+cargo run -- plan /Volumes/DevDisk --json
 cargo run -- simulate --root ./simulator
 ```
 
@@ -27,6 +29,8 @@ cargo run -- simulate --root ./simulator
 - Scan selected development CLI tools available on PATH, including Python/pip aliases and Xcode/database clients.
 - Inventory selected project, AI-tool, SDK/cache, and application-support folders with byte/file totals and migration-safety classifications.
 - Export the storage inventory as JSON with `scan-storage --json`.
+- Generate a read-only migration plan with per-category space estimates using `plan [DISK_ROOT] [--json]`.
+- Block unreadable sources and migration destinations nested inside source directories.
 - Check conventional DevDisk mount candidates.
 - Create a local simulator directory and marker manifest.
 
