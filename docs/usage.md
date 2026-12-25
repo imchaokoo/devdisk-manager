@@ -51,6 +51,8 @@ diskutil list external physical
 diskutil list external
 ~~~
 
+菜单 14 或 `devdisk-manager volumes` 会只读检查 DevMac、DevWin 和 Shared 的卷名、挂载位置、标记和用途。重名、卷名不可见、系统不支持该格式或未分配盘符时请以系统磁盘工具为准。卷名相同不能证明在同一设备上。Windows 可能无法列出 APFS 卷。
+
 对照外置物理盘容量、GUID 分区表、APFS 容器和两个数据分区。设备编号在重新连接后可能变化。磁盘工具中若已有目标宗卷但呈灰色，可以选中该宗卷尝试“装载”。分区数量、名称、大小或设备身份不符时先停下，不运行初始化和迁移，也不要重复抹掉或强制卸载。设备消失时先排查硬盘盒供电和线缆。
 
 参考 [Apple 分区说明](https://support.apple.com/zh-cn/guide/disk-utility/dskutl14027/mac)、[Apple 宗卷装载说明](https://support.apple.com/zh-cn/guide/disk-utility/dskutl1027/mac) 与 [Windows 磁盘管理](https://support.microsoft.com/zh-cn/windows/experience/storage-filemanagement/disk-management-in-windows)。
@@ -198,6 +200,55 @@ devdisk-manager import-app "$ROOT" "$HOME/Applications/IntelliJ IDEA.app" --conf
 ```
 
 只接受 /Applications 或用户 Applications 下的指定 IDE 和客户端。先退出应用与更新器。程序校验代码签名，拒绝外部链接，使用系统 ditto 在目标卷暂存，校验签名和大小后发布到 Apps。多个版本、未签名插件、外部链接、厂商许可或自更新限制都可能导致失败。签名通过不能保证兼容性。启动验证之前保留本机安装。
+
+## IDE 配置与插件
+
+在两台电脑上先启动过一次相应 IDE，再完全退出。菜单 13 的选项 1 可以单独扫描。在菜单 1 选好目标盘后，回到菜单 13，选 2 备份，选 3 对比并按需恢复。选 4 回滚时无需插盘。选 5 只补装单个缺失的 VS Code 扩展。IDE 应用包、开发工具版本和用户配置分开管理。
+
+| 对象 | 备份和恢复 | 仍需在本机处理 |
+| --- | --- | --- |
+| VS Code 默认用户配置 | 从 settings.json 选取字号、缩进、行号、换行、空白符、迷你地图等受支持的布尔、数字和枚举值。保留目标文件的注释、路径、其他键和已有换行 | 自定义 Profile、工作区、终端、账号、同步。快捷键使用下节独立模板 |
+| IntelliJ IDEA 和 DataGrip | 选取 codestyles、colors 和 keymaps 下符合规则的单个 XML 或 ICLS 文件。只允许同类产品之间恢复 | 方案在 IDE 中手动启用。数据库连接、密码、账号、历史记录、缓存和项目配置保留在本机 |
+| VS Code 扩展 | 优先读取默认扩展索引，缺失时读取各扩展的 package.json。对比缺失、版本差异和仅本机存在的项目 | 仅支持限定字符的发布者、扩展名和三段式纯数字版本。不会自动降级、升级、批量安装或删除 |
+| JetBrains 插件 | 对比用户插件目录名 | 目录名不一定对应市场 ID，版本和启用状态需在 IDE 内核对。请按本机 IDE 版本安装 |
+
+使用默认用户目录。Windows 当前检查用户主目录下的 AppData/Roaming，重定向的配置位置可能无法发现。没有找到某版本时先检查 IDE 的实际配置路径。扫描输出不会打印配置正文。请核对跳过数量。XML 筛选只覆盖常见风险，方案内容及插件名仍可能含隐私。单个文件上限 1 MiB，整份快照上限 8 MiB。
+
+在已初始化的卷中，快照保存到 `Manifests/ide-<摘要>.json`。相同内容可复用。跨 Mac 和 Windows 时使用 Shared，两台 Mac 也可以共用 DevMac 上的快照。备份不含插件程序，不自动联网。摘要只能用于核对文件完整性，请另行确认来源和快照编号。
+
+~~~sh
+ROOT=/Volumes/Shared/DevDisk
+devdisk-manager ide scan
+devdisk-manager ide backup "$ROOT" vscode
+devdisk-manager ide backup "$ROOT" vscode --confirm
+devdisk-manager ide list "$ROOT"
+~~~
+
+将下例中的 REVISION 替换为备份返回的完整 revision。在目标电脑上先预览，确认来源及目标文件。Windows 下改用实际盘符，例如 `F:\DevDisk`。不带 `--confirm` 时不会写入或启动安装。
+
+~~~sh
+devdisk-manager ide diff "$ROOT" vscode REVISION
+devdisk-manager ide apply "$ROOT" vscode REVISION settings.json
+devdisk-manager ide apply "$ROOT" vscode REVISION settings.json --confirm
+devdisk-manager ide rollback UNDO
+devdisk-manager ide rollback UNDO --confirm
+~~~
+
+发生修改时输出 undo。将上面的 UNDO 替换为该编号。本机用户目录下的 `.devdisk-ide-undo` 保留修改前的完整文件，可能包含本机私密设置。不要把它复制进共享盘或提交到 Git。回滚时检查目标内容是否仍与恢复后的结果一致。已有新修改则停止。原本未创建的文件会在回滚时移除，保留本机撤销记录。每次只处理一个文件，避免把未选中的方案一同覆盖。
+
+以下示例中的产品版本、相对文件名和扩展版本都要按实际清单替换。IDEA 和 DataGrip 各自备份。恢复配色或代码方案后在 IDE 中选择它。程序不保证不同版本的方案完全兼容。
+
+~~~sh
+devdisk-manager ide backup "$ROOT" IntelliJIdea2026.1 --confirm
+devdisk-manager ide diff "$ROOT" IntelliJIdea2026.1 IDEA_REVISION
+devdisk-manager ide apply "$ROOT" IntelliJIdea2026.1 IDEA_REVISION codestyles/Team.xml --confirm
+devdisk-manager ide backup "$ROOT" DataGrip2025.3 --confirm
+devdisk-manager ide install "$ROOT" VSCODE_REVISION redhat.java@1.2.3
+~~~
+
+最后一条只显示准备调用的本机启动器及扩展。明确核对发布者和版本，再追加 `--confirm` 允许本机 VS Code 联网安装。已安装的扩展不会被替换。安装可能引入依赖，配置回滚不会卸载扩展。没有找到启动器时请在本机扩展页面手动处理。
+
+参考 [VS Code 扩展管理](https://code.visualstudio.com/docs/configure/command-line)、[IntelliJ IDEA 目录](https://www.jetbrains.com/help/idea/directories-used-by-the-ide-to-store-settings-caches-plugins-and-logs.html) 及 [DataGrip 目录](https://www.jetbrains.com/help/datagrip/directories-used-by-the-ide-to-store-settings-caches-plugins-and-logs.html)。
 
 ## 配置模板与离线回滚
 

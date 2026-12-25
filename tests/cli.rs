@@ -490,3 +490,15 @@ fn ide_rejects_linked_host_directories_and_snapshot_files() {
         .status
         .success());
 }
+
+#[cfg(any(windows, target_os = "macos"))]
+#[test]
+fn native_volume_inventory_needs_no_initialized_disk() {
+    let home = tempfile::tempdir().unwrap();
+    let report = ok(home.path(), &["volumes"]);
+    let items = report["volumes"].as_array().unwrap();
+    for label in ["DevMac", "DevWin", "Shared"] {
+        assert!(items.iter().any(|v| v["label"] == label));
+    }
+    assert!(!home.path().join("DevDisk").exists());
+}

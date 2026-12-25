@@ -37,14 +37,23 @@ fn summarize(items: &[Value]) -> Value {
     ] {
         let matches: Vec<_> = items
             .iter()
-            .filter(|item| item["label"].as_str().is_some_and(|s| s.eq_ignore_ascii_case(label)))
+            .filter(|item| {
+                item["label"]
+                    .as_str()
+                    .is_some_and(|s| s.eq_ignore_ascii_case(label))
+            })
             .collect();
         if matches.is_empty() {
-            reports.push(json!({"label":label,"status":"未找到此卷名，可能未识别、已改名或不支持该格式"}));
+            reports.push(
+                json!({"label":label,"status":"未找到此卷名，可能未识别、已改名或不支持该格式"}),
+            );
             continue;
         }
         for item in &matches {
-            let mount = item["mount"].as_str().filter(|s| !s.is_empty()).map(Path::new);
+            let mount = item["mount"]
+                .as_str()
+                .filter(|s| !s.is_empty())
+                .map(Path::new);
             let status = if matches.len() > 1 {
                 "有重名卷，请先在系统中确认物理设备"
             } else {
@@ -65,7 +74,9 @@ fn summarize(items: &[Value]) -> Value {
 #[cfg(any(target_os = "macos", test))]
 fn mac_volumes(tree: &Value) -> Result<Vec<Value>> {
     use anyhow::Context;
-    let disks = tree["AllDisksAndPartitions"].as_array().context("缺少分区表信息")?;
+    let disks = tree["AllDisksAndPartitions"]
+        .as_array()
+        .context("缺少分区表信息")?;
     let mut volumes = Vec::new();
     for disk in disks {
         for key in ["Partitions", "APFSVolumes"] {
@@ -119,7 +130,13 @@ $items = @(Get-Volume | Where-Object { $_.FileSystemLabel -in 'DevMac','DevWin',
 ConvertTo-Json -InputObject $items -Compress
 "#;
     let result = std::process::Command::new(crate::disk::powershell_path())
-        .args(["-NoLogo", "-NoProfile", "-NonInteractive", "-Command", script])
+        .args([
+            "-NoLogo",
+            "-NoProfile",
+            "-NonInteractive",
+            "-Command",
+            script,
+        ])
         .output()?;
     ensure!(result.status.success(), "无法读取 Windows 卷信息");
     Ok(serde_json::from_slice(&result.stdout)?)
@@ -147,13 +164,28 @@ mod tests {
         ]});
         let volumes = mac_volumes(&fixture).unwrap();
         let report = summarize(&volumes);
-        assert!(report["volumes"][0]["status"].as_str().unwrap().contains("尚未创建"));
-        assert!(report["volumes"][1]["status"].as_str().unwrap().contains("未找到此卷名"));
-        assert!(report["volumes"][2]["status"].as_str().unwrap().contains("未提供挂载点"));
+        assert!(report["volumes"][0]["status"]
+            .as_str()
+            .unwrap()
+            .contains("尚未创建"));
+        assert!(report["volumes"][1]["status"]
+            .as_str()
+            .unwrap()
+            .contains("未找到此卷名"));
+        assert!(report["volumes"][2]["status"]
+            .as_str()
+            .unwrap()
+            .contains("未提供挂载点"));
         assert_eq!(std::fs::read_dir(tmp.path()).unwrap().count(), 0);
         Disk::init(&tmp.path().join("DevDisk"), Role::Mac).unwrap();
-        assert_eq!(summarize(&volumes)["volumes"][0]["status"], "已挂载，标记匹配");
+        assert_eq!(
+            summarize(&volumes)["volumes"][0]["status"],
+            "已挂载，标记匹配"
+        );
         let both = [volumes.clone(), volumes].concat();
-        assert!(summarize(&both)["volumes"][0]["status"].as_str().unwrap().contains("重名"));
+        assert!(summarize(&both)["volumes"][0]["status"]
+            .as_str()
+            .unwrap()
+            .contains("重名"));
     }
 }
