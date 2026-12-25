@@ -5,6 +5,7 @@ mod migration;
 mod output;
 mod scanner;
 mod simulator;
+mod storage_scan;
 
 use std::path::PathBuf;
 
@@ -14,6 +15,23 @@ fn main() {
     let result: Result<(), String> = match command.as_str() {
         "doctor" => {
             output::print_report(&device::detect(), &scanner::scan(), &disk::detect_candidates());
+            Ok(())
+        }
+        "scan-storage" => {
+            let report = storage_scan::scan_home();
+            println!("\\n=== Storage inventory (home + macOS Applications) ===");
+            for entry in &report.entries {
+                println!("{:<26} {:>10} {:>8}  {:<22} {}{}",
+                    entry.name,
+                    storage_scan::format_bytes(entry.bytes),
+                    format!("{} files", entry.files),
+                    entry.kind.label(),
+                    entry.advice.label(),
+                    if entry.readable { "" } else { " [PARTIAL: permission/read error]" });
+            }
+            println!("\\nScanned total: {}", storage_scan::format_bytes(report.total_bytes));
+            println!("Entries with read errors: {}", report.unreadable_entries);
+            println!("Note: this is a non-overlapping inventory of selected paths, not the full disk usage.");
             Ok(())
         }
         "scan" => {
@@ -61,6 +79,7 @@ fn main() {
             println!("DevDisk Manager");
             println!("  doctor                         Inspect host, tools and disks");
             println!("  scan                           Scan development tools and versions");
+            println!("  scan-storage                   Inventory selected home folders and storage usage");
             println!("  init [PATH]                    Initialize a DevDisk layout");
             println!("  validate [PATH]                Validate a DevDisk layout");
             println!("  copy <SOURCE> <DESTINATION>    Copy and verify; source is preserved");
