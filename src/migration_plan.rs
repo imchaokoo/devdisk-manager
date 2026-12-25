@@ -211,10 +211,10 @@ mod tests {
 
     #[test]
     fn unreadable_sources_are_blocked() {
-        let mut item = entry(\"workspace\", \"/home/user/workspace\", 10, MigrationAdvice::CopyCandidate);
+        let mut item = entry("workspace", "/home/user/workspace", 10, MigrationAdvice::CopyCandidate);
         item.readable = false;
         let report = StorageReport { entries: vec![item], total_bytes: 10, unreadable_entries: 1 };
-        let plan = build_plan(Path::new(\"/home/user\"), Path::new(\"/Volumes/DevDisk\"), &report);
+        let plan = build_plan(Path::new("/home/user"), Path::new("/Volumes/DevDisk"), &report);
         assert_eq!(plan.copy_bytes, 0);
         assert_eq!(plan.blocked_entries, 1);
     }
@@ -222,7 +222,7 @@ mod tests {
     #[test]
     fn destination_inside_source_is_blocked() {
         let report = StorageReport { entries: vec![entry(\"workspace\", \"/home/user/workspace\", 10, MigrationAdvice::CopyCandidate)], total_bytes: 10, unreadable_entries: 0 };
-        let plan = build_plan(Path::new(\"/home/user\"), Path::new(\"/home/user/workspace/DevDisk\"), &report);
+        let plan = build_plan(Path::new(\"/home/user\"), Path::new("/home/user/workspace/DevDisk"), &report);
         assert_eq!(plan.copy_bytes, 0);
         assert_eq!(plan.blocked_entries, 1);
     }
