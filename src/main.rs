@@ -82,6 +82,8 @@ enum Action {
         #[arg(long, value_enum, default_value = "combined")]
         role: Role,
     },
+    /// 用临时样例演练中断续传、校验及恢复，无需连接 SSD
+    SelfTest,
     /// 在本地创建隔离的模拟盘
     Simulate {
         #[arg(long, default_value = "./simulator")]
@@ -226,6 +228,7 @@ fn main() -> Result<()> {
             output::storage(&report);
         }
         Action::Init { root, role } => output::json(&Disk::init(&root, role)?)?,
+        Action::SelfTest => migration::batch::self_test()?,
         Action::Simulate { root } => output::json(&simulator::create(&root)?)?,
         Action::Validate { root } => {
             let disk = Disk::discover(&root)?;

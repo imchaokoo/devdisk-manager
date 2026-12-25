@@ -300,38 +300,84 @@ fn copy_item(
     Ok(())
 }
 
+// The demo never takes a home or volume from the caller. Only disposable
+// fixture files can reach the simulated interruption.
+fn interrupted_demo() -> Result<(tempfile::TempDir, Disk, Vec<String>, PathBuf)> {
+    let temp = tempfile::tempdir()?;
+    let home = temp.path();
+    fs::create_dir_all(home.join("books/notes"))?;
+    fs::write(home.join("books/notes/1"), b"abc")?;
+    fs::write(home.join("books/notes/2"), b"def")?;
+    fs::create_dir(home.join("知识库"))?;
+    fs::write(home.join("知识库/3"), b"ghi")?;
+    let disk = crate::simulator::create(&home.join("disk"))?;
+    let names = vec!["Books".to_owned(), "Knowledge".to_owned()];
+    let mut batch = prepare(&disk, home, "test", &names, false)?;
+    let mut stopped = false;
+    let result = batch.execute(&disk, "test", false, |n, _| {
+        stopped = n == 1;
+        ensure!(!stopped, "simulated interruption");
+        Ok(())
+    });
+    if !stopped {
+        result?;
+        anyhow::bail!("did not reach the expected interruption");
+    }
+    let dest = &batch.directory;
+    ensure!(
+        result.is_err()
+            && dest.join("Books/notes/1").is_file()
+            && verify(&dest.join("Books")).is_err()
+            && !dest.join("Books/notes/2").exists()
+            && !dest.join("Knowledge").exists(),
+        "unexpected intermediate state"
+    );
+    Ok((temp, disk, names, batch.directory))
+}
+
+pub fn self_test() -> Result<()> {
+    let (temp, disk, names, dest) = interrupted_demo()?;
+    let home = temp.path();
+    let profiles = ["mac-arm64", "mac-x64", "windows-x64"];
+    for profile in profiles {
+        session::Environment::read(&disk, Some(profile))?;
+    }
+    let mut retry = prepare(&disk, home, "test", &names, true)?;
+    ensure!(retry.reused_files == 1, "expected one reusable file");
+    retry.execute(&disk, "test", true, |_, _| Ok(()))?;
+    for name in names {
+        let backup = dest.join(&name);
+        let restored = home.join(format!("restored-{name}"));
+        let expected = verify(&backup)?;
+        let actual = super::execute(&backup, &restored, true)?;
+        ensure!(actual == expected, "restore verification failed");
+    }
+    ensure!(
+        fs::read(home.join("books/notes/1"))? == b"abc"
+            && fs::read(home.join("books/notes/2"))? == b"def"
+            && fs::read(home.join("知识库/3"))? == b"ghi",
+        "source files changed"
+    );
+    temp.close()?;
+    output::json(&serde_json::json!({
+        "self_test": "passed",
+        "simulated_profiles": profiles,
+        "reused_files": retry.reused_files,
+        "verified_files": 3,
+        "restored_directories": 2,
+        "originals_preserved": true,
+        "physical_disk_tested": false
+    }))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::simulator;
 
-    fn interrupted() -> (tempfile::TempDir, Disk, Vec<String>, PathBuf) {
-        let temp = tempfile::tempdir().unwrap();
-        let home = temp.path();
-        fs::create_dir_all(home.join("books/notes")).unwrap();
-        fs::write(home.join("books/notes/1"), b"abc").unwrap();
-        fs::write(home.join("books/notes/2"), b"def").unwrap();
-        fs::create_dir(home.join("知识库")).unwrap();
-        fs::write(home.join("知识库/3"), b"ghi").unwrap();
-        let disk = simulator::create(&home.join("disk")).unwrap();
-        let names = vec!["Books".to_owned(), "Knowledge".to_owned()];
-        let mut batch = prepare(&disk, home, "test", &names, false).unwrap();
-        let result = batch.execute(&disk, "test", false, |n, _| {
-            ensure!(n != 1, "simulated interruption");
-            Ok(())
-        });
-        assert!(result.is_err());
-        let dest = &batch.directory;
-        assert!(dest.join("Books/notes/1").is_file());
-        assert!(verify(&dest.join("Books")).is_err());
-        assert!(!dest.join("Books/notes/2").exists());
-        assert!(!dest.join("Knowledge").exists());
-        (temp, disk, names, batch.directory)
-    }
-
     #[test]
     fn resume_keeps_verified_files_and_finishes_remaining_sources() {
-        let (temp, disk, names, dest) = interrupted();
+        let (temp, disk, names, dest) = interrupted_demo().unwrap();
         let mut retry = prepare(&disk, temp.path(), "test", &names, true).unwrap();
         assert_eq!((retry.reused_files, retry.reused_bytes), (1, 3));
         let mut history = Vec::new();
@@ -351,7 +397,7 @@ mod tests {
 
     #[test]
     fn changed_source_selection_and_damaged_partial_are_rejected() {
-        let (temp, disk, names, dest) = interrupted();
+        let (temp, disk, names, dest) = interrupted_demo().unwrap();
         let home = temp.path();
         assert!(prepare(&disk, home, "test", &names[..1], true).is_err());
         fs::write(home.join("知识库/3"), "XYZ").unwrap();
@@ -365,7 +411,7 @@ mod tests {
 
     #[test]
     fn changing_disk_id_disables_resume() {
-        let (temp, disk, names, _) = interrupted();
+        let (temp, disk, names, _) = interrupted_demo().unwrap();
         let other = simulator::create(&temp.path().join("other")).unwrap();
         let mut swapped = disk;
         swapped.marker = other.marker;

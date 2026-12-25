@@ -315,3 +315,21 @@ fn batch_rejects_arbitrary_paths_and_duplicate_sources() {
         assert!(!invoke(home, &args).status.success());
     }
 }
+
+#[test]
+fn self_test_does_not_use_the_callers_home_or_simulator() {
+    let temp = tempfile::tempdir().unwrap();
+    let home = temp.path();
+    fs::create_dir(home.join("books")).unwrap();
+    fs::write(home.join("books/.env"), "leave this alone").unwrap();
+    fs::write(home.join("simulator"), "unchanged").unwrap();
+    let result = ok(home, &["self-test"]);
+    assert_eq!(result["self_test"], "passed");
+    assert_eq!(result["physical_disk_tested"], false);
+    assert_eq!(result["reused_files"], 1);
+    assert_eq!(result["restored_directories"], 2);
+    assert_eq!(fs::read(home.join("simulator")).unwrap(), b"unchanged");
+    let original = fs::read(home.join("books/.env")).unwrap();
+    assert_eq!(original, b"leave this alone");
+    assert_eq!(fs::read_dir(home).unwrap().count(), 2);
+}

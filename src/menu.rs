@@ -142,7 +142,7 @@ pub fn run() -> Result<()> {
     ensure!(io::stdin().is_terminal(), "interactive terminal required");
     let mut selected: Option<Disk> = None;
     loop {
-        println!("\nDevDisk Manager {}   当前目录 {:?}\n1 选择已连接的盘      2 初始化空目录       3 本机扫描与选择复制\n4 独立开发终端        5 克隆 Git 项目      6 弹出检查\n7 监听插入并询问      8 使用本地模拟盘     9 仅查看扫描结果\n0 退出",env!("CARGO_PKG_VERSION"),selected.as_ref().map(|d|&d.root));
+        println!("\nDevDisk Manager {}   当前目录 {:?}\n1 选择已连接的盘      2 初始化空目录       3 本机扫描与选择复制\n4 独立开发终端        5 克隆 Git 项目      6 弹出检查\n7 监听插入并询问      8 使用本地模拟盘     9 仅查看扫描结果\n10 无盘自检（仅用临时样例）\n0 退出",env!("CARGO_PKG_VERSION"),selected.as_ref().map(|d|&d.root));
         let input = ask("请选择")?;
         if input == "0" {
             break;
@@ -160,6 +160,10 @@ pub fn run() -> Result<()> {
                     }
                 }
                 "9" => output::storage(&storage_scan::scan(&storage_scan::home()?, true)?),
+                "10" => {
+                    migration::batch::self_test()?;
+                    println!("无盘自检通过。临时样例已清理，未测试物理硬盘。");
+                }
                 "3" | "4" | "5" | "6" => {
                     if selected.is_none() {
                         selected = Some(pick()?)
