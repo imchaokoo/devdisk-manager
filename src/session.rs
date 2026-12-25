@@ -37,6 +37,23 @@ pub fn profile<'a>(disk: &Disk, requested: Option<&'a str>) -> Result<&'a str> {
     Ok(name)
 }
 
+// Rust canonicalizes Windows paths into the verbatim namespace. Keep that
+// form for safety checks. Java and other child tools expect DOS or UNC paths.
+fn exported(path: &Path) -> PathBuf {
+    #[cfg(windows)]
+    if let Some(value) = path.to_str() {
+        if let Some(share) = value.strip_prefix(r"\\?\UNC\") {
+            return PathBuf::from(format!(r"\\{share}"));
+        }
+        if let Some(drive) = value.strip_prefix(r"\\?\") {
+            if drive.as_bytes().get(1) == Some(&b':') {
+                return PathBuf::from(drive);
+            }
+        }
+    }
+    path.to_owned()
+}
+
 #[derive(Serialize, Debug)]
 pub struct Environment {
     disk_id: String,
@@ -70,27 +87,28 @@ impl Environment {
             if path.try_exists()? {
                 guard::checked(&directory, Path::new(rel))?;
             }
-            variables.insert(key, path);
+            variables.insert(key, exported(&path));
         }
         let mut path_prepend = Vec::new();
         let sdks = sdk::resolve(disk, name, &directory.join("SDK"), pins)?;
         for (tool, base, bin) in sdks.paths {
             if let Some(key) = tool.variable() {
-                variables.insert(key, base.clone());
+                variables.insert(key, exported(&base));
             }
-            path_prepend.push(bin);
+            path_prepend.push(exported(&bin));
             if name == "windows-x64"
                 && tool == sdk::Tool::Python
                 && base.join("Scripts").try_exists()?
             {
                 guard::directory(&base.join("Scripts"))?;
-                path_prepend.push(base.join("Scripts"));
+                path_prepend.push(exported(&base.join("Scripts")));
             }
         }
         let cli = directory.join("SDK/cli");
         if cli.try_exists()? {
             guard::directory(&cli)?;
-            path_prepend.push(guard::directory(&cli.join("bin"))?);
+            let bin = guard::directory(&cli.join("bin"))?;
+            path_prepend.push(exported(&bin));
         }
         Ok(Self {
             disk_id: disk.marker.disk_id.clone(),
@@ -120,7 +138,7 @@ impl Environment {
             .envs(&self.variables)
             .env("PATH", path)
             .env("DEVDISK_PROFILE", &self.profile)
-            .current_dir(self.directory.join("Projects"));
+            .current_dir(exported(&self.directory.join("Projects")));
         Ok(command)
     }
 }
@@ -177,8 +195,15 @@ pub fn watch(root: Option<&Path>, once: bool) -> Result<()> {
             if known.contains(&key) {
                 continue;
             }
-            let Ok(env) = Environment::read(&disk, None) else {
+            if disk.marker.role == Role::Shared {
                 continue;
+            }
+            let env = match Environment::read(&disk, None) {
+                Ok(env) => env,
+                Err(error) => {
+                    eprintln!("无法启用开发盘 {:?}，{error:#}", disk.root);
+                    continue;
+                }
             };
             println!(
                 "检测到开发盘 {:?} · {} · {}",
@@ -264,6 +289,18 @@ pub fn clone_project(disk: &Disk, url: &str, name: &str, confirm: bool) -> Resul
 mod tests {
     use super::*;
     use crate::simulator;
+    #[cfg(windows)]
+    #[test]
+    fn java_and_path_receive_regular_windows_names() {
+        for (path, expected) in [
+            (r"\\?\E:\Dev Disk\SDK", r"E:\Dev Disk\SDK"),
+            (r"\\?\UNC\server\share\SDK", r"\\server\share\SDK"),
+            (r"E:\Java", r"E:\Java"),
+        ] {
+            assert_eq!(exported(Path::new(path)), Path::new(expected));
+        }
+    }
+
     #[test]
     fn different_profiles_and_child_only_environment() {
         let tmp = tempfile::tempdir().unwrap();

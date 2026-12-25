@@ -322,7 +322,9 @@ fn hosted_jdk_compiles_and_runs_from_an_imported_copy() {
     ok(home, &select);
     let env = ok(home, &["env", "simulator"]);
     let selected = Path::new(env["variables"]["JAVA_HOME"].as_str().unwrap());
-    assert_eq!(selected, destination);
+    assert_eq!(selected.canonicalize().unwrap(), destination);
+    #[cfg(windows)]
+    assert!(!selected.to_string_lossy().starts_with(r"\\?\"));
     assert_ne!(selected, jdk);
     let projects = Path::new(env["variables"]["DEVDISK_PROJECTS"].as_str().unwrap());
     fs::write(

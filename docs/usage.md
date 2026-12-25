@@ -46,6 +46,65 @@ devdisk-manager watch --once
 
 Windows 通过 `devdisk-manager init E:\DevDisk --role windows` 创建自己的布局。请确认盘符。优先在卷根使用名为 DevDisk 的空目录。自动检测扫描 Mac 的 /Volumes 和 Windows 的 D 到 Z 盘符。初始化拒绝占用已有的非空普通目录。0.1 旧目录如缺少平台子目录，保留旧数据，改在新的空目录初始化，检查后再迁移。默认 `init` 的 combined 模式适用于单目录试用，`simulate` 的标记不会被自动监听当作实盘。
 
+## SDK 版本管理
+
+### 先找目录
+
+菜单 12 或 `devdisk-manager scan-sdks` 不需要接盘。程序只读取已知环境变量、PATH 和常见安装目录，检查入口文件，不执行版本命令。扫描结果是候选路径，不代表可以直接迁移。未找到时可在菜单 11 手动输入已解压的工具目录。
+
+| 工具标识 | 需要的目录或入口 | 注意事项 |
+| --- | --- | --- |
+| jdk 或 java | bin 下的 java 和 javac | 支持 Mac 的 .jdk 目录及 Contents/Home，避免选择 /usr/bin/java |
+| maven | bin/mvn 或 bin/mvn.cmd | 可选择 Homebrew 中独立的 libexec，保留本机 .m2 设置和凭据 |
+| gradle | bin/gradle 或 bin/gradle.bat | 不要选择整个 .gradle 或包含私密配置的项目目录 |
+| node | bin/node 或根目录下的 node.exe | 可选择 NVM 的单个版本目录。全局包可能依赖原路径，需另行检查 |
+| python | bin/python3、bin/python 或根目录下的 python.exe | 优先选择可重定位发行版，在目标平台重建虚拟环境 |
+| rust | bin 下的 rustc 和 cargo | 选择 .rustup/toolchains 下的具体工具链，保留本机 .cargo |
+| flutter | bin/flutter 或 bin/flutter.bat | 若自带 .git，请在目标版本目录另行准备干净的 SDK。已有 Dart 时检查其架构 |
+
+### 导入与切换
+
+以已初始化的 Mac 开发盘为例。先将第二行替换为扫描出的真实目录。版本号是你指定的标签，程序不执行源目录中的程序来获取它。标签从数字开始，最多 48 个字符，可使用数字、小写字母、点、加号、减号和下划线。
+
+```sh
+ROOT=/Volumes/DevMac/DevDisk
+JDK=/Library/Java/JavaVirtualMachines/example-21.jdk
+devdisk-manager sdk "$ROOT" import jdk 21 "$JDK"
+devdisk-manager sdk "$ROOT" import jdk 21 "$JDK" --confirm
+devdisk-manager sdk "$ROOT" verify jdk 21
+devdisk-manager sdk "$ROOT" list
+devdisk-manager sdk "$ROOT" use jdk 21
+devdisk-manager sdk "$ROOT" use jdk 21 --confirm
+devdisk-manager run "$ROOT" --confirm -- java -version
+```
+
+导入会预估空间、检查目录、在目标卷暂存并校验内容，保留本机原件。同名版本已存在时停止。导入和启用分开确认。Mac 保留工具包内部的相对链接，拒绝绝对链接和越界链接。Windows 不复制重解析点。程序会拦截常见密钥文件名及 .git 目录，无法识别所有凭据。导入前请检查自定义配置，停止更新和写入，确认发行版允许复制。
+
+选中的版本记录在各平台的 `SDK/.devdisk-active.json` 中，只保存硬盘标识、平台和版本映射。实际目录是 `SDK/versions/工具标识/版本号`，挂载点或盘符变化后重新计算完整路径。v0.3 的 `SDK/jdk` 等单版本目录仍可使用。选中的版本缺失或入口不匹配时停止激活，修复该版本或取消选择后重试。切换默认版本与导入前请先退出正在运行的 DevDisk 会话。
+
+已另行导入 JDK 17 和 Node.js 22.22.0 时，可以给单个项目临时指定版本。第二条命令只影响新开的终端，退出用 `exit`。重置只移除所选工具的默认版本，退回旧版目录或本机环境，已有文件仍保留。
+
+```sh
+devdisk-manager env "$ROOT" --sdk jdk=17 --sdk node=22.22.0
+devdisk-manager run "$ROOT" --sdk jdk=17 --sdk node=22.22.0 --confirm
+devdisk-manager sdk "$ROOT" reset jdk --confirm
+```
+
+Windows PowerShell 在本机目录启动，以下为已有开发盘的示例。
+
+```powershell
+.\devdisk-manager.exe scan-sdks
+.\devdisk-manager.exe sdk E:\DevDisk list
+.\devdisk-manager.exe env E:\DevDisk --sdk jdk=21
+```
+
+### 支持范围
+
+- 每台机器单独准备对应平台的版本。Windows、Apple Silicon、Intel 不混用二进制程序。入口检查只验证已识别的文件头、执行权限或脚本类型，无法保证依赖库、解释器和工具内部的绝对路径兼容。首次使用前请审查文件来源并运行一个小项目。
+- 也可把可信的独立发行版直接解压到对应平台的 `SDK/versions` 下，例如 `DevMac/mac-arm64/SDK/versions/flutter/3.44.7`。手动准备的版本可以选择使用，没有导入记录，不能执行 `sdk ... verify`。程序不会自动下载、注册、升级或清理 SDK。
+- `verify` 比较导入时的目录与内容摘要，不能证明发行版来源。工具自行写入缓存或更新后会报告差异。导入不承诺完整保留扩展属性、ACL 和代码签名所需的所有元数据。
+- 会话会保留本机 PATH 作为后备，优先加入盘上指定版本的目录。不会更改系统 PATH 或 shell 启动文件。未通过 DevDisk 打开的 IDE 需单独配置工具链。
+
 ## 工具与项目
 
 ```sh

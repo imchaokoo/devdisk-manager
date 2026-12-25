@@ -20,6 +20,21 @@
 
 启动监听后，程序每 3 秒检查一次。识别到匹配的开发盘时显示路径、平台和盘 ID。输入 `y` 才打开独立开发终端。退出后不会修改原终端的 PATH 或系统启动设置。监听只在窗口开启期间运行，程序不会把自己加入登录项。
 
+## SDK 多版本
+
+没有外接盘时，菜单 **12 查找本机 SDK** 可只读查找 JDK、Maven、Gradle、Node.js、Python、Rust 和 Flutter 的常见目录。选好模拟盘或开发盘后，进入 **11 管理 SDK 版本**，可以导入、校验、选择版本或取消选择。切换只影响随后启动的 DevDisk 会话。
+
+已导入两个 JDK 时，以下命令会为开发终端选择 JDK 21，并单次用 JDK 17 运行 Java。把 `./simulator` 换成你的盘目录即可用于实盘。
+
+```sh
+devdisk-manager sdk ./simulator list
+devdisk-manager sdk ./simulator use jdk 21 --confirm
+devdisk-manager env ./simulator --sdk jdk=17
+devdisk-manager run ./simulator --sdk jdk=17 --confirm -- java -version
+```
+
+导入只接受可信的独立工具目录。包含 Git 元数据、已知凭据文件或外部链接时会中止。可在盘上按对应平台单独准备工具，详见[SDK 使用说明](docs/usage.md#sdk-版本管理)。
+
 ## 迁移前预览
 
 `scan-apps` 单独按大小列出应用。`plan [盘根目录] [--json]` 估算本机各类目录占用，未接盘也可运行。`plan 来源 目标` 检查单个目录的实际复制条件。两种计划都不写文件。详见[迁移与恢复指南](docs/usage.md)。

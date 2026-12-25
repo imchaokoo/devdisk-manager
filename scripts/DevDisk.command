@@ -11,4 +11,5 @@ if [ ! -x ./devdisk-manager ]; then
     exit 126
 fi
 printf '%s\n' '首次试用建议选 10 无盘自检。程序只用临时样例进行演练。'
+printf '%s\n' '菜单 12 可直接查找本机 SDK。选盘后用 11 导入或切换版本。'
 exec ./devdisk-manager menu
