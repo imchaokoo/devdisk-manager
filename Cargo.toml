@@ -1,0 +1,8 @@
+[package]
+name = "devdisk-manager"
+version = "0.1.0"
+edition = "2021"
+description = "Cross-platform portable development environment manager"
+license = "MIT"
+
+[dependencies]
