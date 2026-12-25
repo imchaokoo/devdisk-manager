@@ -25,7 +25,7 @@ fn main() {
             }
             Ok(())
         }
-        "simulate" => {
+        "simulate" => (|| -> Result<(), String> {
             let mut root = PathBuf::from("./simulator");
             while let Some(arg) = args.next() {
                 if arg == "--root" {
@@ -38,7 +38,7 @@ fn main() {
             println!("Simulator: {}", simulator.root.display());
             println!("Valid layout: {}", simulator.is_valid());
             Ok(())
-        }
+        })(),
         "help" | "--help" | "-h" => {
             println!("DevDisk Manager 0.1.0");
             println!("  doctor                 Inspect host and disk candidates");
