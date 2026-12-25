@@ -61,8 +61,7 @@ pub fn run(disk: &Disk, id: &str, names: &[String], resume: bool, confirm: bool)
 
 fn prepare(disk: &Disk, home: &Path, id: &str, names: &[String], resume: bool) -> Result<Batch> {
     ensure!(
-        (1..=48).contains(&id.len())
-            && id.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'-'),
+        (1..=48).contains(&id.len()) && id.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'-'),
         "batch ID requires 1-48 ASCII letters, digits or hyphens"
     );
     ensure!(!names.is_empty(), "no sources selected");
@@ -104,7 +103,10 @@ fn prepare(disk: &Disk, home: &Path, id: &str, names: &[String], resume: bool) -
         let plan = inspect(&path, target, &imports, false)?;
         let (files, bytes) = if let Some(journal) = &previous {
             let expected = journal.sources.get(key).context("selection changed")?;
-            ensure!(plan.blocked_entries == 0, "source now contains blocked files");
+            ensure!(
+                plan.blocked_entries == 0,
+                "source now contains blocked files"
+            );
             ensure!(&digest(&path, false)? == expected, "source changed: {key}");
             check_existing(&plan, expected)?
         } else {
@@ -160,7 +162,10 @@ fn check_existing(plan: &Plan, expected: &Receipt) -> Result<(u64, u64)> {
         ensure!(permitted(&entry, &m), "unsupported partial entry");
         if m.is_file() {
             ensure!(from.is_file(), "source type changed");
-            ensure!(file_hash(&path)? == file_hash(&from)?, "partial file changed");
+            ensure!(
+                file_hash(&path)? == file_hash(&from)?,
+                "partial file changed"
+            );
             files += 1;
             bytes += m.len();
         } else {
@@ -208,7 +213,10 @@ impl Batch {
                 sources,
             };
             fs::create_dir(&self.directory)?;
-            guard::new_file(&self.directory.join(JOURNAL), &serde_json::to_vec(&journal)?)?;
+            guard::new_file(
+                &self.directory.join(JOURNAL),
+                &serde_json::to_vec(&journal)?,
+            )?;
             journal
         };
         let total = self.items.values().map(|p| p.files).sum();

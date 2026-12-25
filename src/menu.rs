@@ -103,7 +103,10 @@ fn migrate(disk: &Disk) -> Result<()> {
     let previous = ask("新任务请回车。续传请输入原任务编号，并选择与上次相同的目录")?;
     let resume = !previous.is_empty();
     let id = if resume { previous } else { nonce() };
-    println!("任务编号 {id} · {}。中断后可用该编号继续。", names.join(", "));
+    println!(
+        "任务编号 {id} · {}。中断后可用该编号继续。",
+        names.join(", ")
+    );
     if !migration::batch::run(disk, &id, &names, resume, false)? {
         bail!("发现受保护文件或可用空间不足，未复制任何内容");
     }
