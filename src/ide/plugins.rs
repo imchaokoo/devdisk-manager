@@ -28,7 +28,9 @@ fn extension(id: &str, version: &str) -> bool {
         && id_part(name)
         && version.len() <= 64
         && version.split('.').count() == 3
-        && version.split('.').all(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
+        && version
+            .split('.')
+            .all(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
 }
 
 #[derive(Deserialize)]
@@ -40,7 +42,8 @@ struct Package {
 
 fn package(path: &Path) -> Result<(String, String)> {
     guard::directory(path)?;
-    let p: Package = serde_json::from_slice(&guard::small_file(&path.join("package.json"), 2 << 20)?)?;
+    let p: Package =
+        serde_json::from_slice(&guard::small_file(&path.join("package.json"), 2 << 20)?)?;
     Ok((format!("{}.{}", p.publisher, p.name), p.version))
 }
 
@@ -66,7 +69,10 @@ pub(super) fn inspect(home: &Path, dir: &Path, profile: &str) -> Result<(Plugins
             let id = item["identifier"]["id"].as_str().unwrap_or_default();
             let version = item["version"].as_str().unwrap_or_default();
             if extension(id, version) {
-                plugins.entry(id.to_ascii_lowercase()).or_default().insert(version.to_owned());
+                plugins
+                    .entry(id.to_ascii_lowercase())
+                    .or_default()
+                    .insert(version.to_owned());
             } else {
                 skipped += 1;
             }
@@ -86,7 +92,10 @@ pub(super) fn inspect(home: &Path, dir: &Path, profile: &str) -> Result<(Plugins
             if vscode {
                 match package(&entry.path()) {
                     Ok((id, version)) if extension(&id, &version) => {
-                        plugins.entry(id.to_ascii_lowercase()).or_default().insert(version);
+                        plugins
+                            .entry(id.to_ascii_lowercase())
+                            .or_default()
+                            .insert(version);
                     }
                     _ => skipped += 1,
                 }
@@ -115,14 +124,20 @@ pub(super) fn compare(source: &Plugins, local: &Plugins) -> Value {
             _ => {}
         }
     }
-    let extra: Vec<_> = local.keys().filter(|id| !source.contains_key(*id)).collect();
+    let extra: Vec<_> = local
+        .keys()
+        .filter(|id| !source.contains_key(*id))
+        .collect();
     json!({"missing":missing,"different":different,"localOnly":extra})
 }
 
 fn launcher(home: &Path) -> Result<PathBuf> {
     let paths = if cfg!(target_os = "macos") {
         let rel = "Visual Studio Code.app/Contents/Resources/app/bin/code";
-        vec![Path::new("/Applications").join(rel), home.join("Applications").join(rel)]
+        vec![
+            Path::new("/Applications").join(rel),
+            home.join("Applications").join(rel),
+        ]
     } else if cfg!(windows) {
         let mut paths = vec![home.join("AppData/Local/Programs/Microsoft VS Code/bin/code.cmd")];
         if let Some(base) = std::env::var_os("ProgramFiles") {
@@ -132,7 +147,10 @@ fn launcher(home: &Path) -> Result<PathBuf> {
     } else {
         vec![PathBuf::from("/usr/bin/code")]
     };
-    paths.into_iter().find(|p| p.is_absolute() && p.is_file()).context("未找到本机 VS Code，请在扩展页面手动核对安装")
+    paths
+        .into_iter()
+        .find(|p| p.is_absolute() && p.is_file())
+        .context("未找到本机 VS Code，请在扩展页面手动核对安装")
 }
 
 pub(super) fn install(
@@ -142,12 +160,20 @@ pub(super) fn install(
     spec: &str,
     confirm: bool,
 ) -> Result<()> {
-    let (id, version) = spec.split_once('@').context("expected publisher.name@1.2.3")?;
+    let (id, version) = spec
+        .split_once('@')
+        .context("expected publisher.name@1.2.3")?;
     ensure!(
-        extension(id, version) && plugins.get(id).is_some_and(|versions| versions.contains(version)),
+        extension(id, version)
+            && plugins
+                .get(id)
+                .is_some_and(|versions| versions.contains(version)),
         "choose one exact VS Code extension from this snapshot"
     );
-    ensure!(!local.contains_key(id), "extension already present, manage updates in VS Code");
+    ensure!(
+        !local.contains_key(id),
+        "extension already present, manage updates in VS Code"
+    );
     let cli = launcher(home);
     if !confirm {
         return output::json(&json!({

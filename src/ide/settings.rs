@@ -75,7 +75,10 @@ fn mask(input: &str) -> Result<String> {
             b']' | b'}' => {
                 if let Some(pos) = comma.take() {
                     ensure!(
-                        !matches!(raw[..pos].iter().rev().find(|b| !b.is_ascii_whitespace()), Some(b'[' | b'{')),
+                        !matches!(
+                            raw[..pos].iter().rev().find(|b| !b.is_ascii_whitespace()),
+                            Some(b'[' | b'{')
+                        ),
                         "unexpected comma"
                     );
                     raw[pos] = b' ';
@@ -140,7 +143,10 @@ pub(super) fn merge(input: &str, template: &str) -> Result<String> {
     for (key, value) in desired {
         if let Some(range) = ranges.get(&key) {
             let existing: Value = serde_json::from_str(&clean[range.clone()])?;
-            ensure!(existing.is_boolean() || existing.is_string() || existing.is_number(), "unexpected setting type");
+            ensure!(
+                existing.is_boolean() || existing.is_string() || existing.is_number(),
+                "unexpected setting type"
+            );
             if value != existing {
                 edits.push((range.clone(), value.to_string()));
             }

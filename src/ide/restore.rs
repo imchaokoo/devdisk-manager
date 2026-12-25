@@ -21,7 +21,9 @@ struct Undo {
 }
 
 fn digest(value: Option<&str>) -> String {
-    value.map(|s| hash(s.as_bytes())).unwrap_or_else(|| "absent".to_owned())
+    value
+        .map(|s| hash(s.as_bytes()))
+        .unwrap_or_else(|| "absent".to_owned())
 }
 
 pub(super) fn read(path: &Path) -> Result<Option<String>> {
@@ -48,7 +50,10 @@ fn desired(file: &str, text: &str, before: Option<&str>) -> Result<String> {
     } else {
         text.to_owned()
     };
-    ensure!(result.len() <= MAX_FILE as usize, "merged settings too large");
+    ensure!(
+        result.len() <= MAX_FILE as usize,
+        "merged settings too large"
+    );
     Ok(result)
 }
 
@@ -74,7 +79,10 @@ fn save_undo(home: &Path, undo: &Undo) -> Result<String> {
     if !backup.try_exists()? {
         guard::new_file(&backup, &data)?;
     }
-    ensure!(guard::small_file(&backup, MAX_SNAPSHOT)? == data, "invalid local backup");
+    ensure!(
+        guard::small_file(&backup, MAX_SNAPSHOT)? == data,
+        "invalid local backup"
+    );
     Ok(id)
 }
 
@@ -91,7 +99,10 @@ fn change(home: &Path, undo: Undo, after: Option<&str>, confirm: bool) -> Result
     let id = save_undo(home, &undo)?;
     let dest = target(&dir, &undo.file, true)?;
     let unchanged = || -> Result<()> {
-        ensure!(target(&dir, &undo.file, false)? == dest && read(&dest)? == undo.original, "target changed during restore");
+        ensure!(
+            target(&dir, &undo.file, false)? == dest && read(&dest)? == undo.original,
+            "target changed during restore"
+        );
         Ok(())
     };
     if let Some(text) = after {
@@ -108,13 +119,22 @@ fn change(home: &Path, undo: Undo, after: Option<&str>, confirm: bool) -> Result
         unchanged()?;
         fs::remove_file(&dest)?;
     }
-    ensure!(read(&dest)?.as_deref() == after, "verification failed, local backup {id}");
+    ensure!(
+        read(&dest)?.as_deref() == after,
+        "verification failed, local backup {id}"
+    );
     report["changed"] = json!(true);
     report["undo"] = json!(id);
     Ok(report)
 }
 
-pub(super) fn apply(home: &Path, profile: &str, file: &str, text: &str, confirm: bool) -> Result<Value> {
+pub(super) fn apply(
+    home: &Path,
+    profile: &str,
+    file: &str,
+    text: &str,
+    confirm: bool,
+) -> Result<Value> {
     valid_file(profile, file)?;
     let dir = directory(home, profile)?;
     let original = read(&target(&dir, file, false)?)?;
@@ -136,7 +156,10 @@ pub(super) fn rollback(home: &Path, id: &str, confirm: bool) -> Result<Value> {
     valid_file(&undo.profile, &undo.file)?;
     let dir = directory(home, &undo.profile)?;
     let current = read(&target(&dir, &undo.file, false)?)?;
-    ensure!(digest(current.as_deref()) == undo.expected, "本机配置已有新修改，已停止回滚");
+    ensure!(
+        digest(current.as_deref()) == undo.expected,
+        "本机配置已有新修改，已停止回滚"
+    );
     let redo = Undo {
         profile: undo.profile,
         file: undo.file,

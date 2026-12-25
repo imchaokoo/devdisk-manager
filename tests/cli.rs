@@ -385,7 +385,11 @@ fn settings_and_extensions_across_hosts_then_rollback_without_disk() {
     assert_eq!(diff["plugins"]["missing"]["redhat.java"][0], "1.2.3");
     let install = ["ide", "install", root, id, "redhat.java@1.2.3"];
     assert_eq!(ok(&other, &install)["download"], false);
-    assert!(!invoke(&other, &["ide", "install", root, id, "redhat.java@1.2.4"]).status.success());
+    assert!(
+        !invoke(&other, &["ide", "install", root, id, "redhat.java@1.2.4"])
+            .status
+            .success()
+    );
     let mut args = vec!["ide", "apply", root, "vscode", id, "settings.json"];
     assert_eq!(ok(&other, &args)["changed"], false);
     assert_eq!(fs::read_to_string(&target).unwrap(), original);
@@ -442,7 +446,11 @@ fn jetbrains_schemes_are_selective_and_product_scoped() {
     let id = save["revision"].as_str().unwrap();
     let target = base.join(older).join(file);
     for (profile, key) in [(db, file), (older, "../evil.xml"), ("../bad", file)] {
-        assert!(!invoke(home, &["ide", "apply", root, profile, id, key, "--confirm"]).status.success());
+        assert!(
+            !invoke(home, &["ide", "apply", root, profile, id, key, "--confirm"])
+                .status
+                .success()
+        );
     }
     let mut args = vec!["ide", "apply", root, older, id, file];
     assert_eq!(ok(home, &args)["wouldChange"], true);
@@ -478,5 +486,7 @@ fn ide_rejects_linked_host_directories_and_snapshot_files() {
     let file = home.join(format!("simulator/Manifests/ide-{id}.json"));
     fs::rename(&file, home.join("other")).unwrap();
     symlink(home.join("other"), file).unwrap();
-    assert!(!invoke(home, &["ide", "diff", "simulator", "vscode", id]).status.success());
+    assert!(!invoke(home, &["ide", "diff", "simulator", "vscode", id])
+        .status
+        .success());
 }

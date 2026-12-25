@@ -1,4 +1,5 @@
 //! Portable, content-addressed IDE snapshots. Never infer a host target from a drive.
+pub mod menu;
 mod plugins;
 mod restore;
 mod settings;
@@ -83,7 +84,10 @@ fn product(name: &str) -> Result<Product> {
         if let Some((year, release)) = name.strip_prefix(prefix).and_then(|s| s.split_once('.')) {
             if year.len() == 4
                 && (1..=2).contains(&release.len())
-                && year.bytes().chain(release.bytes()).all(|b| b.is_ascii_digit())
+                && year
+                    .bytes()
+                    .chain(release.bytes())
+                    .all(|b| b.is_ascii_digit())
             {
                 return Ok(app);
             }
@@ -93,15 +97,23 @@ fn product(name: &str) -> Result<Product> {
 }
 
 fn component(name: &str) -> bool {
-    let base = name.split('.').next().unwrap_or_default().to_ascii_uppercase();
+    let base = name
+        .split('.')
+        .next()
+        .unwrap_or_default()
+        .to_ascii_uppercase();
     !name.is_empty()
         && name.len() <= 180
         && !name.starts_with(['.', ' '])
         && !name.ends_with(['.', ' '])
         && !matches!(base.as_str(), "CON" | "PRN" | "AUX" | "NUL" | "CLOCK$")
-        && !base.starts_with("COM")
-        && !base.starts_with("LPT")
-        && name.chars().all(|c| c.is_alphanumeric() || " ._-()+".contains(c))
+        && !base
+            .strip_prefix("COM")
+            .or_else(|| base.strip_prefix("LPT"))
+            .is_some_and(|n| n.len() == 1 && n.as_bytes()[0].is_ascii_digit())
+        && name
+            .chars()
+            .all(|c| c.is_alphanumeric() || " ._-()+".contains(c))
 }
 
 fn valid_file(profile: &str, file: &str) -> Result<()> {
@@ -136,9 +148,24 @@ fn check_file(profile: &str, file: &str, body: &str) -> Result<()> {
         let raw = xml.to_ascii_lowercase();
         ensure!(
             (xml.starts_with(&format!("{prefix} ")) || xml.starts_with(&format!("{prefix}>")))
-                && !["<!", "<?", "\0", "password", "token", "bearer ", "private key", "api_key", "apikey", "jdbc:", "file://", "://", "externaltools", "macro."]
-                    .iter()
-                    .any(|s| raw.contains(s)),
+                && ![
+                    "<!",
+                    "<?",
+                    "\0",
+                    "password",
+                    "token",
+                    "bearer ",
+                    "private key",
+                    "api_key",
+                    "apikey",
+                    "jdbc:",
+                    "file://",
+                    "://",
+                    "externaltools",
+                    "macro."
+                ]
+                .iter()
+                .any(|s| raw.contains(s)),
             "请复核方案，存在不支持的 XML 或敏感内容"
         );
     }
@@ -148,7 +175,13 @@ fn check_file(profile: &str, file: &str, body: &str) -> Result<()> {
 fn child(root: &Path, relative: &str) -> Result<Option<PathBuf>> {
     match guard::checked(root, Path::new(relative)) {
         Ok(path) => Ok(Some(guard::directory(&path)?)),
-        Err(error) if error.downcast_ref::<std::io::Error>().is_some_and(|e| e.kind() == std::io::ErrorKind::NotFound) => Ok(None),
+        Err(error)
+            if error
+                .downcast_ref::<std::io::Error>()
+                .is_some_and(|e| e.kind() == std::io::ErrorKind::NotFound) =>
+        {
+            Ok(None)
+        }
         Err(error) => Err(error),
     }
 }
@@ -294,7 +327,10 @@ fn backup(home: &Path, base: &Path, profile: &str, confirm: bool) -> Result<Valu
     report["revision"] = json!(id);
     report["saved"] = json!(false);
     if confirm {
-        ensure!(!snap.files.is_empty() || !snap.plugins.is_empty(), "无可保存的内容");
+        ensure!(
+            !snap.files.is_empty() || !snap.plugins.is_empty(),
+            "无可保存的内容"
+        );
         if !dest.try_exists()? {
             let mut temp = tempfile::NamedTempFile::new_in(base)?;
             use std::io::Write;
@@ -312,7 +348,11 @@ fn inventory(base: &Path) -> Result<Vec<Value>> {
     let mut reports = Vec::new();
     for entry in fs::read_dir(base)? {
         let name = entry?.file_name();
-        if let Some(id) = name.to_str().and_then(|s| s.strip_prefix("ide-")).and_then(|s| s.strip_suffix(".json")) {
+        if let Some(id) = name
+            .to_str()
+            .and_then(|s| s.strip_prefix("ide-"))
+            .and_then(|s| s.strip_suffix(".json"))
+        {
             match load(base, id) {
                 Ok(snap) => reports.push(json!({
                     "profile":snap.profile, "revision":id,
@@ -345,7 +385,11 @@ pub fn run(action: Action) -> Result<()> {
             }
             output::json(&found)
         }
-        Action::Backup { root, profile, confirm } => {
+        Action::Backup {
+            root,
+            profile,
+            confirm,
+        } => {
             let (_lease, base) = volume(&root)?;
             output::json(&backup(&home, &base, &profile, confirm)?)
         }
@@ -353,10 +397,17 @@ pub fn run(action: Action) -> Result<()> {
             let (_lease, base) = volume(&root)?;
             output::json(&inventory(&base)?)
         }
-        Action::Diff { root, profile, revision } => {
+        Action::Diff {
+            root,
+            profile,
+            revision,
+        } => {
             let (_lease, base) = volume(&root)?;
             let snap = load(&base, &revision)?;
-            ensure!(product(&snap.profile)? == product(&profile)?, "IDE mismatch");
+            ensure!(
+                product(&snap.profile)? == product(&profile)?,
+                "IDE mismatch"
+            );
             let dir = directory(&home, &profile)?;
             let (local, skipped) = plugins::inspect(&home, &dir, &profile)?;
             let mut files = BTreeMap::new();
@@ -368,17 +419,31 @@ pub fn run(action: Action) -> Result<()> {
                 "skippedLocalPlugins":skipped
             }))
         }
-        Action::Apply { root, profile, revision, file, confirm } => {
+        Action::Apply {
+            root,
+            profile,
+            revision,
+            file,
+            confirm,
+        } => {
             let (_lease, base) = volume(&root)?;
             let snap = load(&base, &revision)?;
-            ensure!(product(&snap.profile)? == product(&profile)?, "IDE mismatch");
+            ensure!(
+                product(&snap.profile)? == product(&profile)?,
+                "IDE mismatch"
+            );
             let text = snap.files.get(&file).context("file not in snapshot")?;
             output::json(&restore::apply(&home, &profile, &file, text, confirm)?)
         }
         Action::Rollback { undo, confirm } => {
             output::json(&restore::rollback(&home, &undo, confirm)?)
         }
-        Action::Install { root, revision, extension, confirm } => {
+        Action::Install {
+            root,
+            revision,
+            extension,
+            confirm,
+        } => {
             let (_lease, base) = volume(&root)?;
             let snap = load(&base, &revision)?;
             ensure!(snap.profile == "vscode", "only VS Code can install by ID");
