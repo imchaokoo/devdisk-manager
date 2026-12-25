@@ -1,7 +1,11 @@
+mod apps;
+mod config;
 mod device;
 mod disk;
+mod eject;
 mod guard;
 mod manifest;
+mod menu;
 mod migration;
 mod output;
 mod scanner;
@@ -22,6 +26,26 @@ struct Cli {
 }
 #[derive(Subcommand)]
 enum Action {
+    /// 中文操作菜单
+    Menu,
+    /// 复制受支持的 Mac 应用并检查签名
+    ImportApp {
+        root: PathBuf,
+        source: PathBuf,
+        #[arg(long)]
+        confirm: bool,
+    },
+    /// 先检查会话占用，传入 --confirm 盘 ID 才请求系统弹出
+    Eject {
+        root: PathBuf,
+        #[arg(long, value_name = "DISK_ID")]
+        confirm: Option<String>,
+    },
+    /// 配置模板备份、应用和本机回滚
+    Config {
+        #[command(subcommand)]
+        action: config::Action,
+    },
     /// 检测本机和已挂载的开发盘
     Doctor {
         #[arg(long)]
@@ -116,6 +140,14 @@ fn main() -> Result<()> {
         .action
         .unwrap_or(Action::Doctor { json: false })
     {
+        Action::Config { action } => config::run(action)?,
+        Action::Eject { root, confirm } => eject::request(&Disk::open(&root)?, confirm.as_deref())?,
+        Action::Menu => menu::run()?,
+        Action::ImportApp {
+            root,
+            source,
+            confirm,
+        } => apps::import(&Disk::open(&root)?, &source, confirm)?,
         Action::Doctor { json } => {
             let host = device::detect();
             let tools = scanner::scan(false);

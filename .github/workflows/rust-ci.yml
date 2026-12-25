@@ -37,3 +37,24 @@ jobs:
 
       - name: Run Clippy
         run: cargo clippy --locked --all-targets -- -D warnings
+
+      - name: Build Windows portable package
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          cargo build --locked --release
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          New-Item -ItemType Directory -Path portable
+          Copy-Item target/release/devdisk-manager.exe, scripts/*.cmd, scripts/README.txt, LICENSE portable/
+          ./portable/devdisk-manager.exe --version
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          (Get-FileHash portable/devdisk-manager.exe -Algorithm SHA256).Hash | Set-Content portable/SHA256.txt
+
+      - name: Upload Windows portable package
+        if: runner.os == 'Windows'
+        uses: actions/upload-artifact@v4
+        with:
+          name: devdisk-windows-x64
+          path: portable/
+          if-no-files-found: error
+          retention-days: 30
