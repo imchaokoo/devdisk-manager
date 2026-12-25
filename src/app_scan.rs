@@ -110,7 +110,7 @@ mod tests {
         fs::create_dir_all(root.join("Large.app/Contents")).unwrap();
         fs::write(root.join("Small.app/Contents/a"), [1u8; 2]).unwrap();
         fs::write(root.join("Large.app/Contents/a"), [1u8; 8]).unwrap();
-        let apps = scan_app_roots(&[root.clone()]);
+        let apps = scan_app_roots(std::slice::from_ref(&root));
         assert_eq!(apps.len(), 2);
         assert_eq!(apps[0].name, "Large");
         assert_eq!(apps[0].bytes, 8);
@@ -123,7 +123,7 @@ mod tests {
         fs::create_dir_all(root.join("Real.app")).unwrap();
         #[cfg(unix)]
         std::os::unix::fs::symlink(root.join("Real.app"), root.join("Alias.app")).unwrap();
-        let apps = scan_app_roots(&[root.clone()]);
+        let apps = scan_app_roots(std::slice::from_ref(&root));
         assert_eq!(apps.len(), 1);
         let _ = fs::remove_dir_all(root);
     }
