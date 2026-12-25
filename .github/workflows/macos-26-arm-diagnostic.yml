@@ -1,0 +1,24 @@
+name: macOS 26 ARM Runner Diagnostic
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - ".github/workflows/macos-26-arm-diagnostic.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  runner-diagnostic:
+    name: macOS 26 ARM runner startup
+    runs-on: macos-26
+    timeout-minutes: 5
+    steps:
+      - name: Report runner environment
+        run: |
+          echo "Runner startup succeeded"
+          echo "RUNNER_OS=$RUNNER_OS"
+          echo "RUNNER_ARCH=$RUNNER_ARCH"
+          sw_vers
+          uname -a
