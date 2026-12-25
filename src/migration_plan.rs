@@ -115,6 +115,7 @@ pub fn render_text(plan: &MigrationPlan) -> String {
     out.push_str(&format!("Rebuildable cache: {}\n", crate::storage_scan::format_bytes(plan.rebuildable_bytes)));
     out.push_str(&format!("Kept local: {}\n", crate::storage_scan::format_bytes(plan.kept_local_bytes)));
     out.push_str(&format!("Blocked paths: {}\n", plan.blocked_entries));
+    for reason in &plan.blocked_reasons { out.push_str(&format!("  BLOCKED: {}\n", reason)); }
     out
 }
 
