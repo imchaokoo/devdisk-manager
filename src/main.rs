@@ -54,9 +54,9 @@ fn main() {
         })(),
         "validate" => (|| -> Result<(), String> {
             let root = args.next().map(PathBuf::from).unwrap_or_else(|| PathBuf::from("."));
-            let layout = manifest::DiskLayout::at(root);
+            let layout = manifest::DiskLayout::discover(&root).unwrap_or_else(|| manifest::DiskLayout::at(root));
             let issues = layout.validate().map_err(|e| e.to_string())?;
-            if issues.is_empty() { println!("DevDisk layout is valid"); }
+            if layout.is_valid() { println!("DevDisk layout is valid"); }
             else { for issue in issues { println!("INVALID: {issue}"); } return Err("layout validation failed".into()); }
             Ok(())
         })(),
