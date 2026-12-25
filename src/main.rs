@@ -1,3 +1,4 @@
+mod app_scan;
 mod device;
 mod disk;
 mod manifest;
@@ -15,6 +16,17 @@ fn main() {
     let result: Result<(), String> = match command.as_str() {
         "doctor" => {
             output::print_report(&device::detect(), &scanner::scan(), &disk::detect_candidates());
+            Ok(())
+        }
+        "scan-apps" => {
+            let apps = app_scan::scan_macos_applications();
+            println!("\\n=== macOS application bundles (sorted by size) ===");
+            for app in &apps {
+                println!("{:<34} {:>10} {:>9}  {}{}",
+                    app.name, app_scan::format_bytes(app.bytes), format!("{} files", app.files),
+                    app.path.display(), if app.readable { "" } else { " [PARTIAL]" });
+            }
+            println!("\\nApplications found: {}", apps.len());
             Ok(())
         }
         "scan-storage" => {
@@ -84,6 +96,7 @@ fn main() {
             println!("  doctor                         Inspect host, tools and disks");
             println!("  scan                           Scan development tools and versions");
             println!("  scan-storage [--json]          Inventory selected home folders and storage usage");
+            println!("  scan-apps                      Scan individual macOS .app bundle sizes");
             println!("  init [PATH]                    Initialize a DevDisk layout");
             println!("  validate [PATH]                Validate a DevDisk layout");
             println!("  copy <SOURCE> <DESTINATION>    Copy and verify; source is preserved");
