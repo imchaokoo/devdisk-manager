@@ -14,63 +14,116 @@ fn main() {
     let command = args.next().unwrap_or_else(|| "doctor".to_string());
     let result: Result<(), String> = match command.as_str() {
         "doctor" => {
-            output::print_report(&device::detect(), &scanner::scan(), &disk::detect_candidates());
+            output::print_report(
+                &device::detect(),
+                &scanner::scan(),
+                &disk::detect_candidates(),
+            );
             Ok(())
         }
         "scan-storage" => {
             let report = storage_scan::scan_home();
-            println!("\\n=== Storage inventory (home + macOS Applications) ===");
+            println!("\n=== Storage inventory (home + macOS Applications) ===");
             for entry in &report.entries {
-                println!("{:<26} {:>10} {:>8}  {:<22} {}{}",
+                println!(
+                    "{:<26} {:>10} {:>8}  {:<22} {}{}  {}",
                     entry.name,
                     storage_scan::format_bytes(entry.bytes),
                     format!("{} files", entry.files),
                     entry.kind.label(),
                     entry.advice.label(),
-                    if entry.readable { "" } else { " [PARTIAL: permission/read error]" });
+                    if entry.readable {
+                        ""
+                    } else {
+                        " [PARTIAL: permission/read error]"
+                    },
+                    entry.path.display()
+                );
             }
-            println!("\\nScanned total: {}", storage_scan::format_bytes(report.total_bytes));
+            println!(
+                "\nScanned total: {}",
+                storage_scan::format_bytes(report.total_bytes)
+            );
             println!("Entries with read errors: {}", report.unreadable_entries);
             println!("Note: this is a non-overlapping inventory of selected paths, not the full disk usage.");
             Ok(())
         }
         "scan" => {
             for item in scanner::scan() {
-                println!("{:<16} {:<18} {:<10} {}", item.name, item.category,
+                println!(
+                    "{:<16} {:<18} {:<10} {}",
+                    item.name,
+                    item.category,
                     if item.installed { "found" } else { "not found" },
-                    item.version.as_deref().unwrap_or(&item.executable));
+                    item.version.as_deref().unwrap_or(&item.executable)
+                );
             }
             Ok(())
         }
         "init" => (|| -> Result<(), String> {
-            let root = args.next().map(PathBuf::from).unwrap_or_else(|| PathBuf::from("./DevDisk"));
-            manifest::DiskLayout::at(&root).initialize().map_err(|e| e.to_string())?;
+            let root = args
+                .next()
+                .map(PathBuf::from)
+                .unwrap_or_else(|| PathBuf::from("./DevDisk"));
+            manifest::DiskLayout::at(&root)
+                .initialize()
+                .map_err(|e| e.to_string())?;
             println!("Initialized DevDisk layout at {}", root.display());
             Ok(())
         })(),
         "validate" => (|| -> Result<(), String> {
-            let root = args.next().map(PathBuf::from).unwrap_or_else(|| PathBuf::from("."));
-            let layout = manifest::DiskLayout::at(root);
+            let root = args
+                .next()
+                .map(PathBuf::from)
+                .unwrap_or_else(|| PathBuf::from("."));
+            let layout = manifest::DiskLayout::discover(&root)
+                .unwrap_or_else(|| manifest::DiskLayout::at(root));
             let issues = layout.validate().map_err(|e| e.to_string())?;
-            if issues.is_empty() { println!("DevDisk layout is valid"); }
-            else { for issue in issues { println!("INVALID: {issue}"); } return Err("layout validation failed".into()); }
+            if issues.is_empty() {
+                println!("DevDisk layout is valid");
+            } else {
+                for issue in issues {
+                    println!("INVALID: {issue}");
+                }
+                return Err("layout validation failed".into());
+            }
             Ok(())
         })(),
         "copy" => (|| -> Result<(), String> {
-            let source = args.next().ok_or("usage: devdisk-manager copy <source> <destination>")?;
-            let destination = args.next().ok_or("usage: devdisk-manager copy <source> <destination>")?;
+            let source = args
+                .next()
+                .ok_or("usage: devdisk-manager copy <source> <destination>")?;
+            let destination = args
+                .next()
+                .ok_or("usage: devdisk-manager copy <source> <destination>")?;
             println!("Copy-only operation: source files will not be deleted or changed.");
-            let report = migration::copy_tree_verified(&PathBuf::from(source), &PathBuf::from(destination))
-                .map_err(|e| format!("copy failed: {e}"))?;
-            println!("Copied {} files / {} bytes to {}", report.files, report.bytes, report.destination.display());
+            let report =
+                migration::copy_tree_verified(&PathBuf::from(source), &PathBuf::from(destination))
+                    .map_err(|e| format!("copy failed: {e}"))?;
+            println!(
+                "Copied {} files / {} bytes to {}",
+                report.files,
+                report.bytes,
+                report.destination.display()
+            );
             Ok(())
         })(),
         "simulate" => (|| -> Result<(), String> {
             let mut root = PathBuf::from("./simulator");
-            while let Some(arg) = args.next() { if arg == "--root" { if let Some(value) = args.next() { root = PathBuf::from(value); } } }
+            while let Some(arg) = args.next() {
+                if arg == "--root" {
+                    if let Some(value) = args.next() {
+                        root = PathBuf::from(value);
+                    }
+                }
+            }
             let simulator = simulator::Simulator::new(root.clone());
-            simulator.initialize().map_err(|e| format!("initialize failed: {e}"))?;
-            simulator.write_manifest().map_err(|e| format!("manifest write failed: {e}"))?;
+            simulator
+                .initialize()
+                .map_err(|e| format!("initialize failed: {e}"))?;
+            simulator
+                .write_manifest()
+                .map_err(|e| format!("manifest write failed: {e}"))?;
             println!("Simulator: {}", root.display());
             println!("Valid layout: {}", simulator.is_valid());
             Ok(())
@@ -86,7 +139,12 @@ fn main() {
             println!("  simulate [--root PATH]         Create a simulator layout");
             Ok(())
         }
-        other => Err(format!("unknown command: {other}. Run 'devdisk-manager help'.")),
+        other => Err(format!(
+            "unknown command: {other}. Run 'devdisk-manager help'."
+        )),
     };
-    if let Err(error) = result { eprintln!("error: {error}"); std::process::exit(1); }
+    if let Err(error) = result {
+        eprintln!("error: {error}");
+        std::process::exit(1);
+    }
 }

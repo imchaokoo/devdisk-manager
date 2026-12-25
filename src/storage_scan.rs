@@ -3,7 +3,15 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum DataKind { Application, Development, AiEnvironment, Project, Cache, CommunicationData, UserData }
+pub enum DataKind {
+    Application,
+    Development,
+    AiEnvironment,
+    Project,
+    Cache,
+    CommunicationData,
+    UserData,
+}
 
 impl DataKind {
     pub fn label(self) -> &'static str {
@@ -20,7 +28,12 @@ impl DataKind {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum MigrationAdvice { CopyCandidate, ReviewRequired, KeepLocal, CacheRebuildable }
+pub enum MigrationAdvice {
+    CopyCandidate,
+    ReviewRequired,
+    KeepLocal,
+    CacheRebuildable,
+}
 
 impl MigrationAdvice {
     pub fn label(self) -> &'static str {
@@ -63,35 +76,131 @@ struct ScanTarget {
 // counted as one entry because its Application Support, Caches and Containers
 // children have different migration risks.
 const TARGETS: &[ScanTarget] = &[
-    ScanTarget { name: "Applications", relative: "Applications", kind: DataKind::Application, advice: MigrationAdvice::ReviewRequired },
-    ScanTarget { name: "Workspace", relative: "workspace", kind: DataKind::Project, advice: MigrationAdvice::CopyCandidate },
-    ScanTarget { name: "Development", relative: "development", kind: DataKind::Development, advice: MigrationAdvice::CopyCandidate },
-    ScanTarget { name: "Knowledge", relative: "知识库", kind: DataKind::UserData, advice: MigrationAdvice::CopyCandidate },
-    ScanTarget { name: "Books", relative: "books", kind: DataKind::UserData, advice: MigrationAdvice::CopyCandidate },
-    ScanTarget { name: "Backups", relative: "backups", kind: DataKind::UserData, advice: MigrationAdvice::ReviewRequired },
-    ScanTarget { name: "JetBrains Support", relative: "Library/Application Support/JetBrains", kind: DataKind::Development, advice: MigrationAdvice::ReviewRequired },
-    ScanTarget { name: "VS Code Support", relative: "Library/Application Support/Code", kind: DataKind::Development, advice: MigrationAdvice::ReviewRequired },
-    ScanTarget { name: "Codex", relative: ".codex", kind: DataKind::AiEnvironment, advice: MigrationAdvice::ReviewRequired },
-    ScanTarget { name: "Claude Code", relative: ".claude", kind: DataKind::AiEnvironment, advice: MigrationAdvice::ReviewRequired },
-    ScanTarget { name: "Pi", relative: ".pi", kind: DataKind::AiEnvironment, advice: MigrationAdvice::ReviewRequired },
-    ScanTarget { name: "Maven repository", relative: ".m2", kind: DataKind::Development, advice: MigrationAdvice::CacheRebuildable },
-    ScanTarget { name: "npm cache", relative: ".npm", kind: DataKind::Cache, advice: MigrationAdvice::CacheRebuildable },
-    ScanTarget { name: "Cargo registry and cache", relative: ".cargo", kind: DataKind::Development, advice: MigrationAdvice::ReviewRequired },
-    ScanTarget { name: "JetBrains cache", relative: "Library/Caches/JetBrains", kind: DataKind::Cache, advice: MigrationAdvice::CacheRebuildable },
-    ScanTarget { name: "WeChat data", relative: "Library/Containers/com.tencent.xinWeChat", kind: DataKind::CommunicationData, advice: MigrationAdvice::KeepLocal },
-    ScanTarget { name: "WeCom data", relative: "Library/Containers/com.tencent.WeWorkMac", kind: DataKind::CommunicationData, advice: MigrationAdvice::KeepLocal },
-    ScanTarget { name: "Feishu data", relative: "Library/Containers/com.bytedance.macos.feishu", kind: DataKind::CommunicationData, advice: MigrationAdvice::KeepLocal },
+    ScanTarget {
+        name: "Applications",
+        relative: "Applications",
+        kind: DataKind::Application,
+        advice: MigrationAdvice::ReviewRequired,
+    },
+    ScanTarget {
+        name: "Workspace",
+        relative: "workspace",
+        kind: DataKind::Project,
+        advice: MigrationAdvice::CopyCandidate,
+    },
+    ScanTarget {
+        name: "Development",
+        relative: "development",
+        kind: DataKind::Development,
+        advice: MigrationAdvice::CopyCandidate,
+    },
+    ScanTarget {
+        name: "Knowledge",
+        relative: "知识库",
+        kind: DataKind::UserData,
+        advice: MigrationAdvice::CopyCandidate,
+    },
+    ScanTarget {
+        name: "Books",
+        relative: "books",
+        kind: DataKind::UserData,
+        advice: MigrationAdvice::CopyCandidate,
+    },
+    ScanTarget {
+        name: "Backups",
+        relative: "backups",
+        kind: DataKind::UserData,
+        advice: MigrationAdvice::ReviewRequired,
+    },
+    ScanTarget {
+        name: "JetBrains Support",
+        relative: "Library/Application Support/JetBrains",
+        kind: DataKind::Development,
+        advice: MigrationAdvice::ReviewRequired,
+    },
+    ScanTarget {
+        name: "VS Code Support",
+        relative: "Library/Application Support/Code",
+        kind: DataKind::Development,
+        advice: MigrationAdvice::ReviewRequired,
+    },
+    ScanTarget {
+        name: "Codex",
+        relative: ".codex",
+        kind: DataKind::AiEnvironment,
+        advice: MigrationAdvice::ReviewRequired,
+    },
+    ScanTarget {
+        name: "Claude Code",
+        relative: ".claude",
+        kind: DataKind::AiEnvironment,
+        advice: MigrationAdvice::ReviewRequired,
+    },
+    ScanTarget {
+        name: "Pi",
+        relative: ".pi",
+        kind: DataKind::AiEnvironment,
+        advice: MigrationAdvice::ReviewRequired,
+    },
+    ScanTarget {
+        name: "Maven repository",
+        relative: ".m2",
+        kind: DataKind::Development,
+        advice: MigrationAdvice::CacheRebuildable,
+    },
+    ScanTarget {
+        name: "npm cache",
+        relative: ".npm",
+        kind: DataKind::Cache,
+        advice: MigrationAdvice::CacheRebuildable,
+    },
+    ScanTarget {
+        name: "Cargo registry and cache",
+        relative: ".cargo",
+        kind: DataKind::Development,
+        advice: MigrationAdvice::ReviewRequired,
+    },
+    ScanTarget {
+        name: "JetBrains cache",
+        relative: "Library/Caches/JetBrains",
+        kind: DataKind::Cache,
+        advice: MigrationAdvice::CacheRebuildable,
+    },
+    ScanTarget {
+        name: "WeChat data",
+        relative: "Library/Containers/com.tencent.xinWeChat",
+        kind: DataKind::CommunicationData,
+        advice: MigrationAdvice::KeepLocal,
+    },
+    ScanTarget {
+        name: "WeCom data",
+        relative: "Library/Containers/com.tencent.WeWorkMac",
+        kind: DataKind::CommunicationData,
+        advice: MigrationAdvice::KeepLocal,
+    },
+    ScanTarget {
+        name: "Feishu data",
+        relative: "Library/Containers/com.bytedance.macos.feishu",
+        kind: DataKind::CommunicationData,
+        advice: MigrationAdvice::KeepLocal,
+    },
 ];
 
 pub fn scan_home() -> StorageReport {
     let home = match env::var_os("HOME") {
         Some(value) => PathBuf::from(value),
-        None => return StorageReport { entries: Vec::new(), total_bytes: 0, unreadable_entries: 0 },
+        None => {
+            return StorageReport {
+                entries: Vec::new(),
+                total_bytes: 0,
+                unreadable_entries: 0,
+            }
+        }
     };
-    scan_home_at(&home)
+    scan_home_at(&home, cfg!(target_os = "macos"))
 }
 
-pub fn scan_home_at(home: &Path) -> StorageReport {
+pub fn scan_home_at(home: &Path, include_system: bool) -> StorageReport {
     let mut entries = Vec::new();
     let mut total_bytes = 0u64;
     let mut unreadable_entries = 0usize;
@@ -99,9 +208,13 @@ pub fn scan_home_at(home: &Path) -> StorageReport {
     for target in TARGETS {
         // "Applications" is scanned separately for ~/Applications only when it exists.
         let path = home.join(target.relative);
-        if !path.exists() { continue; }
+        if !path.exists() {
+            continue;
+        }
         let (bytes, files, readable) = directory_size(&path);
-        if !readable { unreadable_entries += 1; }
+        if !readable {
+            unreadable_entries += 1;
+        }
         total_bytes = total_bytes.saturating_add(bytes);
         entries.push(StorageEntry {
             name: target.name.to_string(),
@@ -115,12 +228,13 @@ pub fn scan_home_at(home: &Path) -> StorageReport {
     }
 
     // System-wide macOS applications live outside the home directory.
-    #[cfg(target_os = "macos")]
-    {
+    if include_system {
         let system_apps = PathBuf::from("/Applications");
         if system_apps.exists() {
             let (bytes, files, readable) = directory_size(&system_apps);
-            if !readable { unreadable_entries += 1; }
+            if !readable {
+                unreadable_entries += 1;
+            }
             total_bytes = total_bytes.saturating_add(bytes);
             entries.push(StorageEntry {
                 name: "System Applications".to_string(),
@@ -134,7 +248,11 @@ pub fn scan_home_at(home: &Path) -> StorageReport {
         }
     }
 
-    StorageReport { entries, total_bytes, unreadable_entries }
+    StorageReport {
+        entries,
+        total_bytes,
+        unreadable_entries,
+    }
 }
 
 // Does not follow symlinks, preventing loops and avoiding counting external volumes.
@@ -143,9 +261,15 @@ fn directory_size(root: &Path) -> (u64, u64, bool) {
         Ok(value) => value,
         Err(_) => return (0, 0, false),
     };
-    if metadata.file_type().is_symlink() { return (0, 0, true); }
-    if metadata.is_file() { return (metadata.len(), 1, true); }
-    if !metadata.is_dir() { return (0, 0, true); }
+    if metadata.file_type().is_symlink() {
+        return (0, 0, true);
+    }
+    if metadata.is_file() {
+        return (metadata.len(), 1, true);
+    }
+    if !metadata.is_dir() {
+        return (0, 0, true);
+    }
 
     let mut bytes = 0u64;
     let mut files = 0u64;
@@ -185,7 +309,10 @@ mod tests {
     use std::time::{SystemTime, UNIX_EPOCH};
 
     fn temp_dir() -> PathBuf {
-        let id = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
+        let id = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
         std::env::temp_dir().join(format!("devdisk-storage-{id}"))
     }
 
@@ -195,7 +322,8 @@ mod tests {
         fs::create_dir_all(root.join("workspace/nested")).unwrap();
         fs::write(root.join("workspace/nested/a.bin"), vec![1u8; 1024]).unwrap();
         #[cfg(unix)]
-        std::os::unix::fs::symlink(root.join("workspace"), root.join("loop-link")).unwrap();
+        std::os::unix::fs::symlink(root.join("workspace"), root.join("workspace/loop-link"))
+            .unwrap();
 
         let (bytes, files, readable) = directory_size(&root.join("workspace"));
         assert_eq!(bytes, 1024);
@@ -214,7 +342,7 @@ mod tests {
         let root = temp_dir();
         fs::create_dir_all(root.join("workspace")).unwrap();
         fs::write(root.join("workspace/project.txt"), b"hello").unwrap();
-        let report = scan_home_at(&root);
+        let report = scan_home_at(&root, false);
         assert_eq!(report.entries.len(), 1);
         assert_eq!(report.entries[0].name, "Workspace");
         assert_eq!(report.entries[0].bytes, 5);

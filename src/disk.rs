@@ -19,7 +19,7 @@ pub fn detect_candidates() -> Vec<DiskCandidate> {
 #[cfg(target_os = "windows")]
 pub fn detect_candidates() -> Vec<DiskCandidate> {
     ('D'..='Z')
-        .map(|letter| PathBuf::from(format!("{letter}:\\\\")))
+        .map(|letter| PathBuf::from(format!("{letter}:\\")))
         .filter(|path| path.exists())
         .map(|path| candidate("drive", path))
         .collect()
@@ -33,7 +33,7 @@ pub fn detect_candidates() -> Vec<DiskCandidate> {
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 fn candidate(name: &str, path: PathBuf) -> DiskCandidate {
     let mounted = path.is_dir();
-    let has_manifest = mounted && path.join("devdisk.json").is_file();
+    let has_manifest = mounted && crate::manifest::DiskLayout::at(&path).is_valid();
 
     DiskCandidate {
         name: name.to_string(),
