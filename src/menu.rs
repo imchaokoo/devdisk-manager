@@ -146,10 +146,7 @@ fn manage_sdk(disk: &Disk) -> Result<()> {
     if choice.is_empty() {
         return Ok(());
     }
-    ensure!(
-        matches!(choice.as_str(), "1" | "2" | "3" | "4"),
-        "无效操作"
-    );
+    ensure!(matches!(choice.as_str(), "1" | "2" | "3" | "4"), "无效操作");
     for (index, tool) in Tool::ALL.iter().enumerate() {
         println!("{}  {}", index + 1, tool.name());
     }

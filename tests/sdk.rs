@@ -209,7 +209,12 @@ fn all_tool_layouts_coexist_in_a_single_session() {
         ("node", "bin/node", "node.exe", None),
         ("jdk", "bin/java", "bin/java.exe", Some("JAVA_HOME")),
         ("maven", "bin/mvn", "bin/mvn.cmd", Some("MAVEN_HOME")),
-        ("gradle", "bin/gradle", "bin/gradle.bat", Some("GRADLE_HOME")),
+        (
+            "gradle",
+            "bin/gradle",
+            "bin/gradle.bat",
+            Some("GRADLE_HOME"),
+        ),
         (
             "flutter",
             "bin/flutter",
@@ -282,4 +287,66 @@ fn discovery_finds_versioned_home_directories_without_a_disk() {
         assert!(items.iter().any(|p| Path::new(p.as_str().unwrap()) == path));
     }
     assert!(!home.join("simulator").exists());
+}
+
+// Hosted target runners provide a trusted JDK. Local test runs never read or
+// execute a developer's installed SDK unless the test is explicitly enabled.
+#[cfg(any(windows, target_os = "macos"))]
+#[test]
+fn hosted_jdk_compiles_and_runs_from_an_imported_copy() {
+    if std::env::var_os("GITHUB_ACTIONS").is_none()
+        && std::env::var_os("DEVDISK_TEST_JDK").is_none()
+    {
+        return;
+    }
+    let jdk = std::env::var_os("DEVDISK_TEST_JDK")
+        .or_else(|| std::env::var_os("JAVA_HOME"))
+        .expect("the hosted runner needs JAVA_HOME");
+    let jdk = Path::new(&jdk).canonicalize().unwrap();
+    let tmp = tempfile::tempdir().unwrap();
+    let home = tmp.path();
+    ok(home, &["simulate"]);
+    let args = [
+        "sdk",
+        "simulator",
+        "import",
+        "jdk",
+        "1-test",
+        jdk.to_str().unwrap(),
+        "--confirm",
+    ];
+    let imported = ok(home, &args);
+    assert!(imported["files"].as_u64().unwrap() > 10);
+    let destination = Path::new(imported["destination"].as_str().unwrap());
+    let select = ["sdk", "simulator", "use", "jdk", "1-test", "--confirm"];
+    ok(home, &select);
+    let env = ok(home, &["env", "simulator"]);
+    let selected = Path::new(env["variables"]["JAVA_HOME"].as_str().unwrap());
+    assert_eq!(selected, destination);
+    assert_ne!(selected, jdk);
+    let projects = Path::new(env["variables"]["DEVDISK_PROJECTS"].as_str().unwrap());
+    fs::write(
+        projects.join("Check.java"),
+        r#"import java.nio.file.*;
+public class Check {
+    public static void main(String[] args) throws Exception {
+        Path selected = Paths.get(System.getenv("JAVA_HOME"));
+        Path actual = Paths.get(System.getProperty("java.home"));
+        if (!Files.isSameFile(selected, actual)) throw new Exception("unexpected JVM");
+        System.out.println("devdisk-sdk-ok");
+    }
+}"#,
+    )
+    .unwrap();
+    for args in [["javac", "Check.java"], ["java", "Check"]] {
+        let mut cmd = vec!["run", "simulator", "--confirm", "--"];
+        cmd.extend(args);
+        let result = invoke(home, &cmd);
+        assert!(result.status.success(), "{result:?}");
+        if args[0] == "java" {
+            let out = String::from_utf8(result.stdout).unwrap();
+            assert_eq!(out.trim(), "devdisk-sdk-ok");
+        }
+    }
+    assert!(projects.join("Check.class").is_file());
 }
