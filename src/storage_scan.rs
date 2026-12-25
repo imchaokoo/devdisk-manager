@@ -55,6 +55,7 @@ struct ScanTarget { name: &'static str, relative: &'static str, kind: DataKind, 
 // Keep targets leaf-oriented to avoid counting a parent and its child twice.
 // Credentials and chat databases are deliberately marked keep-local/review.
 const TARGETS: &[ScanTarget] = &[
+    ScanTarget { name: "User Applications", relative: "Applications", kind: DataKind::Application, advice: MigrationAdvice::ReviewRequired },
     ScanTarget { name: "Workspace", relative: "workspace", kind: DataKind::Project, advice: MigrationAdvice::CopyCandidate },
     ScanTarget { name: "Development", relative: "development", kind: DataKind::Development, advice: MigrationAdvice::CopyCandidate },
     ScanTarget { name: "Knowledge", relative: "知识库", kind: DataKind::UserData, advice: MigrationAdvice::CopyCandidate },
