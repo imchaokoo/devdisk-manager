@@ -35,6 +35,26 @@ devdisk-manager plan ./simulator --home ./demo-home --profile windows-x64 --json
 
 JSON 的 `summary` 包含候选、待复核、可重建、留在本机的字节数和被拦截的项数。扫描不完整、用户目录外的应用及目标嵌套在源下的项列入 `blockedReasons`。候选值仅用于估算，遇到 Git 仓库、密钥文件、空间不足等情况仍会在逐目录检查时阻止复制。预估路径仅供参考。第二个位置参数出现时，命令按下文单目录模式检查来源和目标。
 
+## 新盘第一次使用
+
+先核对容量和外置设备型号。只有确认是空盘，或已独立备份全部数据，才可以做以下分区操作。已有分区或曾经报错的硬盘先检查现状。DevDisk Manager 不会代替系统分区或格式化。
+
+1. Mac 上打开磁盘工具，选择“显示所有设备”，选中外置硬盘最上层。确认无误后才使用“抹掉”，方案为 GUID 分区图，名称为 DevMac，格式为普通 APFS。
+2. 以 1 TB 为例，选中 DevMac 点“分区”，用加号选择“添加分区”。增加 350 GB 的 DevWin，暂时使用 ExFAT。重新选中饼图中的 DevMac，再增加 150 GB 的 Shared，选用 ExFAT。剩余约 500 GB 给 DevMac。核对三项再应用。添加 APFS 宗卷不能替代这一步。
+3. 等所有操作完成，确认卷名和挂载位置。Mac 先按下文分别初始化 DevMac 与 Shared。DevWin 保持空白。Windows 11 中核对同一外置设备的卷标、容量和盘符，确认 DevWin 仍为空后，仅将这个卷格式化为 NTFS 并保留 DevWin 卷名。不要重新初始化整个磁盘，不要格式化 Windows 不认识的 Mac 分区。
+4. 两台 Mac 共用 DevMac，但 SDK、Apps 和 Projects 各使用自己的架构目录。Shared 可存放数据和选定的 IDE 快照。请先在每台机器上试用小样本，验证退出和重新插入后都能打开。保留原件和独立备份。
+
+若在“正在装载磁盘”阶段报错，等磁盘工具明确停止后点“完成”。保持连接，先在终端做只读检查。
+
+~~~sh
+diskutil list external physical
+diskutil list external
+~~~
+
+对照外置物理盘容量、GUID 分区表、APFS 容器和两个数据分区。设备编号在重新连接后可能变化。磁盘工具中若已有目标宗卷但呈灰色，可以选中该宗卷尝试“装载”。分区数量、名称、大小或设备身份不符时先停下，不运行初始化和迁移，也不要重复抹掉或强制卸载。设备消失时先排查硬盘盒供电和线缆。
+
+参考 [Apple 分区说明](https://support.apple.com/zh-cn/guide/disk-utility/dskutl14027/mac)、[Apple 宗卷装载说明](https://support.apple.com/zh-cn/guide/disk-utility/dskutl1027/mac) 与 [Windows 磁盘管理](https://support.microsoft.com/zh-cn/windows/experience/storage-filemanagement/disk-management-in-windows)。
+
 ## 创建和识别
 
 ```sh

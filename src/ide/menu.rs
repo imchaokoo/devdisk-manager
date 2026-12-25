@@ -111,7 +111,8 @@ pub fn manage(selected: Option<&Disk>) -> Result<()> {
         confirm,
     };
     run(action(false))?;
-    if yes("信任来源并已关闭 IDE，确认恢复？记下输出中的 undo 编号。[y/N]")? {
+    if yes("信任来源并已关闭 IDE，确认恢复？记下输出中的 undo 编号。[y/N]")?
+    {
         run(action(true))?;
     }
     Ok(())
