@@ -138,6 +138,8 @@ pub fn render_json(plan: &MigrationPlan) -> String {
         out.push_str(&entry.bytes.to_string());
         out.push_str(",\n      \"action\": \"");
         out.push_str(entry.action);
+        out.push_str("\",\n      \"advice\": \"");
+        out.push_str(entry.advice.label());
         out.push_str("\"\n    }");
     }
     out.push_str("\n  ]\n}\n");
