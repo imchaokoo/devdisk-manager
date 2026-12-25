@@ -1,7 +1,7 @@
 use std::env;
 use std::process::Command;
 
-#[derive(Debug)]
+#[derive(Debug, serde::Serialize)]
 pub struct DeviceInfo {
     pub os: String,
     pub architecture: String,
@@ -29,7 +29,8 @@ fn os_version() -> String {
     }
     #[cfg(target_os = "windows")]
     {
-        return command_output("cmd", &["/C", "ver"]).unwrap_or_else(|_| "unknown".into());
+        return command_output("cmd.exe", &["/D", "/C", "ver"])
+            .unwrap_or_else(|_| "unknown".into());
     }
     #[cfg(target_os = "linux")]
     {

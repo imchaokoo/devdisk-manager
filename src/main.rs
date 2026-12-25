@@ -1,150 +1,214 @@
 mod device;
 mod disk;
+mod guard;
 mod manifest;
 mod migration;
 mod output;
 mod scanner;
+mod session;
 mod simulator;
 mod storage_scan;
 
+use anyhow::Result;
+use clap::{Parser, Subcommand};
+use manifest::{Disk, Role};
 use std::path::PathBuf;
 
-fn main() {
-    let mut args = std::env::args().skip(1);
-    let command = args.next().unwrap_or_else(|| "doctor".to_string());
-    let result: Result<(), String> = match command.as_str() {
-        "doctor" => {
-            output::print_report(
-                &device::detect(),
-                &scanner::scan(),
-                &disk::detect_candidates(),
-            );
-            Ok(())
-        }
-        "scan-storage" => {
-            let report = storage_scan::scan_home();
-            println!("\n=== Storage inventory (home + macOS Applications) ===");
-            for entry in &report.entries {
-                println!(
-                    "{:<26} {:>10} {:>8}  {:<22} {}{}  {}",
-                    entry.name,
-                    storage_scan::format_bytes(entry.bytes),
-                    format!("{} files", entry.files),
-                    entry.kind.label(),
-                    entry.advice.label(),
-                    if entry.readable {
-                        ""
-                    } else {
-                        " [PARTIAL: permission/read error]"
-                    },
-                    entry.path.display()
+#[derive(Parser)]
+#[command(version, about = "DevDisk Manager · 随盘开发环境")]
+struct Cli {
+    #[command(subcommand)]
+    action: Option<Action>,
+}
+#[derive(Subcommand)]
+enum Action {
+    /// 检测本机和已挂载的开发盘
+    Doctor {
+        #[arg(long)]
+        json: bool,
+    },
+    /// 查找软件。仅加 --versions 后运行 PATH 中的工具
+    Scan {
+        #[arg(long)]
+        versions: bool,
+        #[arg(long)]
+        json: bool,
+    },
+    /// 只读扫描目录，或导入一份 macOS 的 du 报告
+    ScanStorage {
+        #[arg(long, conflicts_with = "audit")]
+        home: Option<PathBuf>,
+        #[arg(long)]
+        audit: Option<PathBuf>,
+        #[arg(long)]
+        json: bool,
+    },
+    /// 在空文件夹创建布局，不分区、不格式化
+    Init {
+        #[arg(default_value = "./DevDisk")]
+        root: PathBuf,
+        #[arg(long, value_enum, default_value = "combined")]
+        role: Role,
+    },
+    /// 在本地创建隔离的模拟盘
+    Simulate {
+        #[arg(long, default_value = "./simulator")]
+        root: PathBuf,
+    },
+    /// 验证盘标记与目录
+    Validate {
+        #[arg(default_value = ".")]
+        root: PathBuf,
+    },
+    /// 查看隔离的环境变量，模拟盘可指定 --profile
+    Env {
+        root: PathBuf,
+        #[arg(long)]
+        profile: Option<String>,
+    },
+    /// 指定 --confirm 后打开独立终端或运行 -- 后面的程序
+    Run {
+        root: PathBuf,
+        #[arg(long)]
+        confirm: bool,
+        #[arg(last = true)]
+        command: Vec<std::ffi::OsString>,
+    },
+    /// 监听开发盘，逐次确认。--once 只列出当前盘
+    Watch {
+        #[arg(long)]
+        root: Option<PathBuf>,
+        #[arg(long)]
+        once: bool,
+    },
+    /// 在当前平台的独立工作区克隆 Git 项目
+    Clone {
+        root: PathBuf,
+        url: String,
+        name: String,
+        #[arg(long)]
+        confirm: bool,
+    },
+    /// 只读预估容量和未通过检查的条目
+    Plan {
+        source: PathBuf,
+        destination: PathBuf,
+    },
+    /// 校验备份文件及目录
+    Verify { path: PathBuf },
+    /// 验证后恢复至新目录
+    Restore {
+        source: PathBuf,
+        destination: PathBuf,
+        #[arg(long)]
+        confirm: bool,
+    },
+    /// 显式确认后复制
+    Copy {
+        source: PathBuf,
+        destination: PathBuf,
+        #[arg(long)]
+        confirm: bool,
+    },
+}
+fn main() -> Result<()> {
+    match Cli::parse()
+        .action
+        .unwrap_or(Action::Doctor { json: false })
+    {
+        Action::Doctor { json } => {
+            let host = device::detect();
+            let tools = scanner::scan(false);
+            let disks = disk::candidates(None);
+            if json {
+                return output::json(
+                    &serde_json::json!({"host":host,"software":tools,"disks":disks}),
                 );
             }
             println!(
-                "\nScanned total: {}",
-                storage_scan::format_bytes(report.total_bytes)
+                "{} {} {} ({})",
+                host.os, host.os_version, host.architecture, host.hostname
             );
-            println!("Entries with read errors: {}", report.unreadable_entries);
-            println!("Note: this is a non-overlapping inventory of selected paths, not the full disk usage.");
-            Ok(())
-        }
-        "scan" => {
-            for item in scanner::scan() {
-                println!(
-                    "{:<16} {:<18} {:<10} {}",
-                    item.name,
-                    item.category,
-                    if item.installed { "found" } else { "not found" },
-                    item.version.as_deref().unwrap_or(&item.executable)
-                );
+            output::tools(&tools);
+            println!("DevDisks: {}", disks.len());
+            for disk in disks {
+                println!("{} {}", disk.marker.disk_id, disk.root.display())
             }
-            Ok(())
         }
-        "init" => (|| -> Result<(), String> {
-            let root = args
-                .next()
-                .map(PathBuf::from)
-                .unwrap_or_else(|| PathBuf::from("./DevDisk"));
-            manifest::DiskLayout::at(&root)
-                .initialize()
-                .map_err(|e| e.to_string())?;
-            println!("Initialized DevDisk layout at {}", root.display());
-            Ok(())
-        })(),
-        "validate" => (|| -> Result<(), String> {
-            let root = args
-                .next()
-                .map(PathBuf::from)
-                .unwrap_or_else(|| PathBuf::from("."));
-            let layout = manifest::DiskLayout::discover(&root)
-                .unwrap_or_else(|| manifest::DiskLayout::at(root));
-            let issues = layout.validate().map_err(|e| e.to_string())?;
-            if issues.is_empty() {
-                println!("DevDisk layout is valid");
+        Action::Scan { versions, json } => {
+            let tools = scanner::scan(versions);
+            if json {
+                return output::json(&tools);
+            }
+            output::tools(&tools);
+        }
+        Action::ScanStorage { home, audit, json } => {
+            let report = if let Some(path) = audit {
+                storage_scan::audit(std::str::from_utf8(&guard::small_file(
+                    &path,
+                    8 * 1024 * 1024,
+                )?)?)?
+            } else if let Some(path) = home {
+                storage_scan::scan(&path, false)?
             } else {
-                for issue in issues {
-                    println!("INVALID: {issue}");
-                }
-                return Err("layout validation failed".into());
+                storage_scan::scan(&storage_scan::home()?, true)?
+            };
+            if json {
+                return output::json(&report);
             }
-            Ok(())
-        })(),
-        "copy" => (|| -> Result<(), String> {
-            let source = args
-                .next()
-                .ok_or("usage: devdisk-manager copy <source> <destination>")?;
-            let destination = args
-                .next()
-                .ok_or("usage: devdisk-manager copy <source> <destination>")?;
-            println!("Copy-only operation: source files will not be deleted or changed.");
-            let report =
-                migration::copy_tree_verified(&PathBuf::from(source), &PathBuf::from(destination))
-                    .map_err(|e| format!("copy failed: {e}"))?;
-            println!(
-                "Copied {} files / {} bytes to {}",
-                report.files,
-                report.bytes,
-                report.destination.display()
-            );
-            Ok(())
-        })(),
-        "simulate" => (|| -> Result<(), String> {
-            let mut root = PathBuf::from("./simulator");
-            while let Some(arg) = args.next() {
-                if arg == "--root" {
-                    if let Some(value) = args.next() {
-                        root = PathBuf::from(value);
-                    }
-                }
-            }
-            let simulator = simulator::Simulator::new(root.clone());
-            simulator
-                .initialize()
-                .map_err(|e| format!("initialize failed: {e}"))?;
-            simulator
-                .write_manifest()
-                .map_err(|e| format!("manifest write failed: {e}"))?;
-            println!("Simulator: {}", root.display());
-            println!("Valid layout: {}", simulator.is_valid());
-            Ok(())
-        })(),
-        "help" | "--help" | "-h" => {
-            println!("DevDisk Manager");
-            println!("  doctor                         Inspect host, tools and disks");
-            println!("  scan                           Scan development tools and versions");
-            println!("  scan-storage                   Inventory selected home folders and storage usage");
-            println!("  init [PATH]                    Initialize a DevDisk layout");
-            println!("  validate [PATH]                Validate a DevDisk layout");
-            println!("  copy <SOURCE> <DESTINATION>    Copy and verify; source is preserved");
-            println!("  simulate [--root PATH]         Create a simulator layout");
-            Ok(())
+            output::storage(&report);
         }
-        other => Err(format!(
-            "unknown command: {other}. Run 'devdisk-manager help'."
-        )),
-    };
-    if let Err(error) = result {
-        eprintln!("error: {error}");
-        std::process::exit(1);
+        Action::Init { root, role } => output::json(&Disk::init(&root, role)?)?,
+        Action::Simulate { root } => output::json(&simulator::create(&root)?)?,
+        Action::Validate { root } => {
+            let disk = Disk::discover(&root)?;
+            let _lock = disk.lock(false)?;
+            output::json(&disk)?;
+        }
+        Action::Env { root, profile } => output::json(&session::Environment::read(
+            &Disk::open(&root)?,
+            profile.as_deref(),
+        )?)?,
+        Action::Run {
+            root,
+            confirm,
+            command,
+        } => session::run(&Disk::open(&root)?, &command, confirm)?,
+        Action::Watch { root, once } => session::watch(root.as_deref(), once)?,
+        Action::Clone {
+            root,
+            url,
+            name,
+            confirm,
+        } => session::clone_project(&Disk::open(&root)?, &url, &name, confirm)?,
+        Action::Plan {
+            source,
+            destination,
+        } => output::json(&migration::plan(&source, &destination, false)?)?,
+        Action::Verify { path } => output::json(&migration::verify(&path)?)?,
+        Action::Restore {
+            source,
+            destination,
+            confirm,
+        } => {
+            if confirm {
+                output::json(&migration::execute(&source, &destination, true)?)?
+            } else {
+                migration::verify(&source)?;
+                output::json(&migration::plan(&source, &destination, true)?)?
+            }
+        }
+        Action::Copy {
+            source,
+            destination,
+            confirm,
+        } => {
+            if confirm {
+                output::json(&migration::execute(&source, &destination, false)?)?
+            } else {
+                output::json(&migration::plan(&source, &destination, false)?)?
+            }
+        }
     }
+    Ok(())
 }

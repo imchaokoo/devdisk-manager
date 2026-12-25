@@ -1,64 +1,55 @@
-use std::fs;
-use std::io;
-use std::path::PathBuf;
+use crate::manifest::{Disk, Role};
+use anyhow::Result;
+use std::path::Path;
 
-pub struct Simulator {
-    pub root: PathBuf,
-}
-
-impl Simulator {
-    pub fn new(root: PathBuf) -> Self {
-        Self { root }
-    }
-    pub fn initialize(&self) -> io::Result<()> {
-        for directory in ["DevMac", "DevWin", "Shared", "Manifests"] {
-            fs::create_dir_all(self.root.join(directory))?;
-        }
-        Ok(())
-    }
-    pub fn write_manifest(&self) -> io::Result<()> {
-        let manifest = r#"{
-  "schemaVersion": 1,
-  "product": "DevDisk",
-  "mode": "SIMULATION"
-}
-"#;
-        fs::write(self.root.join("devdisk.json"), manifest)
-    }
-    pub fn is_valid(&self) -> bool {
-        self.root.join("devdisk.json").is_file()
-            && ["DevMac", "DevWin", "Shared", "Manifests"]
-                .iter()
-                .all(|name| self.root.join(name).is_dir())
-    }
+pub fn create(root: &Path) -> Result<Disk> {
+    Disk::init(root, Role::Simulation)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::time::{SystemTime, UNIX_EPOCH};
-    fn temp_root() -> PathBuf {
-        let nonce = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap()
-            .as_nanos();
-        std::env::temp_dir().join(format!("devdisk-manager-test-{nonce}"))
+    use crate::manifest::MARKER;
+    use std::fs;
+    #[test]
+    fn simulation_is_valid_and_stable() {
+        let tmp = tempfile::tempdir().unwrap();
+        let d = create(tmp.path()).unwrap();
+        assert_eq!(d.marker, create(tmp.path()).unwrap().marker);
+        for profile in ["mac-arm64", "mac-x64", "windows-x64"] {
+            assert_eq!(
+                Disk::discover(&d.profile(profile).unwrap()).unwrap().marker,
+                d.marker
+            );
+        }
+        assert!(Disk::init(tmp.path(), Role::Combined).is_err());
     }
     #[test]
-    fn creates_valid_layout() {
-        let root = temp_root();
-        let simulator = Simulator::new(root.clone());
-        simulator.initialize().unwrap();
-        simulator.write_manifest().unwrap();
-        assert!(simulator.is_valid());
-        let _ = fs::remove_dir_all(root);
+    fn malformed_or_foreign_marker_is_preserved() {
+        let tmp = tempfile::tempdir().unwrap();
+        create(tmp.path()).unwrap();
+        let path = tmp.path().join(MARKER);
+        for invalid in [
+            r#"{"schemaVersion": 10, "product":"DevDisk Manager"}"#,
+            "other",
+        ] {
+            fs::write(&path, invalid).unwrap();
+            assert!(create(tmp.path()).is_err());
+            assert_eq!(fs::read_to_string(&path).unwrap(), invalid);
+        }
     }
     #[test]
-    fn rejects_missing_manifest() {
-        let root = temp_root();
-        let simulator = Simulator::new(root.clone());
-        simulator.initialize().unwrap();
-        assert!(!simulator.is_valid());
-        let _ = fs::remove_dir_all(root);
+    fn shared_cannot_activate() {
+        let tmp = tempfile::tempdir().unwrap();
+        let d = Disk::init(tmp.path(), Role::Shared).unwrap();
+        assert!(d.profile("mac-arm64").is_err());
+        assert!(!tmp.path().join("DevWin").exists());
+    }
+    #[test]
+    fn refuses_unrelated_nonempty_target() {
+        let temp = tempfile::tempdir().unwrap();
+        fs::write(temp.path().join("mine"), b"data").unwrap();
+        assert!(create(temp.path()).is_err());
+        assert!(!temp.path().join(MARKER).exists());
     }
 }
