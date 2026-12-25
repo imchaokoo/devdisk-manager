@@ -333,3 +333,150 @@ fn self_test_does_not_use_the_callers_home_or_simulator() {
     assert_eq!(original, b"leave this alone");
     assert_eq!(fs::read_dir(home).unwrap().count(), 2);
 }
+
+fn ide_support(home: &Path) -> std::path::PathBuf {
+    home.join(if cfg!(windows) {
+        "AppData/Roaming"
+    } else if cfg!(target_os = "macos") {
+        "Library/Application Support"
+    } else {
+        ".config"
+    })
+}
+
+#[test]
+fn settings_and_extensions_across_hosts_then_rollback_without_disk() {
+    let tmp = tempfile::tempdir().unwrap();
+    let home = tmp.path();
+    let other = home.join("other");
+    let source = ide_support(home).join("Code/User");
+    let dest = ide_support(&other).join("Code/User");
+    let extensions = home.join(".vscode/extensions");
+    for path in [&source, &dest, &extensions] {
+        fs::create_dir_all(path).unwrap();
+    }
+    fs::write(
+        source.join("settings.json"),
+        r#"{"editor.fontSize":17,"apiKey":"PRIVATE","editor.wordWrap":"on",}"#,
+    )
+    .unwrap();
+    fs::write(
+        extensions.join("extensions.json"),
+        r#"[{"identifier":{"id":"RedHat.java"},"version":"1.2.3","path":"PRIVATE"}]"#,
+    )
+    .unwrap();
+    let target = dest.join("settings.json");
+    let original = "{ // comment\n\"editor.fontSize\":14,\"local\":\"kept\"}";
+    fs::write(&target, original).unwrap();
+    let disk = home.join("portable");
+    let root = disk.to_str().unwrap();
+    ok(home, &["init", root, "--role", "shared"]);
+    let preview = ok(home, &["ide", "backup", root, "vscode"]);
+    assert_eq!(preview["saved"], false);
+    assert_eq!(fs::read_dir(disk.join("Manifests")).unwrap().count(), 0);
+    let save = ok(home, &["ide", "backup", root, "vscode", "--confirm"]);
+    assert_eq!(save["revision"], preview["revision"]);
+    let id = save["revision"].as_str().unwrap();
+    let file = disk.join(format!("Manifests/ide-{id}.json"));
+    assert!(!fs::read_to_string(&file).unwrap().contains("PRIVATE"));
+    assert_eq!(ok(&other, &["ide", "list", root])[0]["revision"], id);
+    let diff = ok(&other, &["ide", "diff", root, "vscode", id]);
+    assert_eq!(diff["files"]["settings.json"], "merge");
+    assert_eq!(diff["plugins"]["missing"]["redhat.java"][0], "1.2.3");
+    let install = ["ide", "install", root, id, "redhat.java@1.2.3"];
+    assert_eq!(ok(&other, &install)["download"], false);
+    assert!(!invoke(&other, &["ide", "install", root, id, "redhat.java@1.2.4"]).status.success());
+    let mut args = vec!["ide", "apply", root, "vscode", id, "settings.json"];
+    assert_eq!(ok(&other, &args)["changed"], false);
+    assert_eq!(fs::read_to_string(&target).unwrap(), original);
+    args.push("--confirm");
+    let change = ok(&other, &args);
+    let undo = change["undo"].as_str().unwrap();
+    let applied = fs::read_to_string(&target).unwrap();
+    assert!(applied.contains("\"editor.fontSize\":17,\"local\":\"kept\""));
+    assert!(applied.contains("// comment"));
+    assert_eq!(ok(&other, &args)["changed"], false);
+    fs::write(file, "{}").unwrap();
+    assert!(!invoke(&other, &args).status.success());
+    fs::rename(disk, home.join("offline")).unwrap();
+    let rollback = ["ide", "rollback", undo, "--confirm"];
+    fs::write(&target, "user edited").unwrap();
+    assert!(!invoke(&other, &rollback).status.success());
+    assert_eq!(fs::read_to_string(&target).unwrap(), "user edited");
+    fs::write(&target, applied).unwrap();
+    assert_eq!(ok(&other, &rollback)["changed"], true);
+    assert_eq!(fs::read_to_string(&target).unwrap(), original);
+}
+
+#[test]
+fn jetbrains_schemes_are_selective_and_product_scoped() {
+    let tmp = tempfile::tempdir().unwrap();
+    let home = tmp.path();
+    let idea = "IntelliJIdea2026.1";
+    let older = "IntelliJIdea2025.3";
+    let db = "DataGrip2025.3";
+    let base = ide_support(home).join("JetBrains");
+    for name in [idea, older, db] {
+        fs::create_dir_all(base.join(name)).unwrap();
+    }
+    let src = base.join(idea);
+    fs::create_dir(src.join("codestyles")).unwrap();
+    let file = "codestyles/Team.xml";
+    let body = r#"<code_scheme name="Team"></code_scheme>"#;
+    fs::write(src.join(file), body).unwrap();
+    fs::write(src.join("codestyles/bad.xml"), "<!DOCTYPE x>").unwrap();
+    fs::write(src.join("dataSources.xml"), "PRIVATE").unwrap();
+    let plugins = if cfg!(any(windows, target_os = "macos")) {
+        src.join("plugins")
+    } else {
+        home.join(".local/share/JetBrains").join(idea)
+    };
+    fs::create_dir_all(plugins.join("Sample Plugin")).unwrap();
+    let root = "simulator";
+    ok(home, &["simulate"]);
+    assert_eq!(ok(home, &["ide", "scan"]).as_array().unwrap().len(), 3);
+    let save = ok(home, &["ide", "backup", root, idea, "--confirm"]);
+    assert_eq!(save["skippedFiles"], 1);
+    assert_eq!(save["files"], serde_json::json!([file]));
+    assert!(save["plugins"]["Sample Plugin"].is_array());
+    let id = save["revision"].as_str().unwrap();
+    let target = base.join(older).join(file);
+    for (profile, key) in [(db, file), (older, "../evil.xml"), ("../bad", file)] {
+        assert!(!invoke(home, &["ide", "apply", root, profile, id, key, "--confirm"]).status.success());
+    }
+    let mut args = vec!["ide", "apply", root, older, id, file];
+    assert_eq!(ok(home, &args)["wouldChange"], true);
+    assert!(!target.parent().unwrap().exists());
+    args.push("--confirm");
+    let change = ok(home, &args);
+    let undo = change["undo"].as_str().unwrap();
+    assert_eq!(fs::read_to_string(&target).unwrap(), body);
+    ok(home, &["ide", "rollback", undo, "--confirm"]);
+    assert!(!target.exists());
+    assert_eq!(fs::read_to_string(src.join(file)).unwrap(), body);
+}
+
+#[cfg(unix)]
+#[test]
+fn ide_rejects_linked_host_directories_and_snapshot_files() {
+    use std::os::unix::fs::symlink;
+    let tmp = tempfile::tempdir().unwrap();
+    let home = tmp.path();
+    let base = ide_support(home).join("Code");
+    let elsewhere = home.join("elsewhere");
+    fs::create_dir_all(&base).unwrap();
+    fs::create_dir(&elsewhere).unwrap();
+    fs::write(elsewhere.join("settings.json"), r#"{"editor.tabSize":4}"#).unwrap();
+    symlink(&elsewhere, base.join("User")).unwrap();
+    ok(home, &["simulate"]);
+    let args = ["ide", "backup", "simulator", "vscode", "--confirm"];
+    assert!(!invoke(home, &args).status.success());
+    fs::remove_file(base.join("User")).unwrap();
+    fs::rename(elsewhere, base.join("User")).unwrap();
+    let saved = ok(home, &args);
+    let id = saved["revision"].as_str().unwrap();
+    let file = home.join(format!("simulator/Manifests/ide-{id}.json"));
+    fs::rename(&file, home.join("other")).unwrap();
+    symlink(home.join("other"), file).unwrap();
+    assert!(!invoke(home, &["ide", "diff", "simulator", "vscode", id]).status.success());
+}

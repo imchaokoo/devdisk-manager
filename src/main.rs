@@ -4,6 +4,7 @@ mod device;
 mod disk;
 mod eject;
 mod guard;
+mod ide;
 mod manifest;
 mod menu;
 mod migration;
@@ -30,6 +31,11 @@ struct Cli {
 enum Action {
     /// 中文操作菜单
     Menu,
+    /// IDE 配置快照、差异、离线回滚和插件管理
+    Ide {
+        #[command(subcommand)]
+        action: ide::Action,
+    },
     /// 复制受支持的 Mac 应用并检查签名
     ImportApp {
         root: PathBuf,
@@ -180,6 +186,7 @@ fn main() -> Result<()> {
         .action
         .unwrap_or(Action::Doctor { json: false })
     {
+        Action::Ide { action } => ide::run(action)?,
         Action::Config { action } => config::run(action)?,
         Action::Eject { root, confirm } => eject::request(&Disk::open(&root)?, confirm.as_deref())?,
         Action::Menu => menu::run()?,
