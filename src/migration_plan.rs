@@ -21,6 +21,7 @@ pub struct MigrationPlan {
     pub rebuildable_bytes: u64,
     pub kept_local_bytes: u64,
     pub blocked_entries: usize,
+    pub blocked_reasons: Vec<String>,
 }
 
 pub fn build_plan(home: &Path, disk_root: &Path, report: &StorageReport) -> MigrationPlan {
@@ -30,12 +31,24 @@ pub fn build_plan(home: &Path, disk_root: &Path, report: &StorageReport) -> Migr
     let mut rebuildable_bytes = 0u64;
     let mut kept_local_bytes = 0u64;
     let mut blocked_entries = 0usize;
+    let mut blocked_reasons = Vec::new();
 
     for item in &report.entries {
+        if !item.readable {
+            blocked_entries += 1;
+            blocked_reasons.push(format!(\"{}: source contains unreadable paths\", item.name));
+            continue;
+        }
+        if disk_root.starts_with(&item.path) {
+            blocked_entries += 1;
+            blocked_reasons.push(format!(\"{}: destination is inside source\", item.name));
+            continue;
+        }
         let relative = match item.path.strip_prefix(home) {
             Ok(path) => path.to_path_buf(),
             Err(_) => {
                 blocked_entries += 1;
+                blocked_reasons.push(format!(\"{}: source is outside home directory\", item.name));
                 continue;
             }
         };
@@ -77,6 +90,7 @@ pub fn build_plan(home: &Path, disk_root: &Path, report: &StorageReport) -> Migr
         rebuildable_bytes,
         kept_local_bytes,
         blocked_entries,
+        blocked_reasons,
     }
 }
 
@@ -192,6 +206,25 @@ mod tests {
         let plan = build_plan(Path::new("/home/user"), Path::new("/Volumes/DevDisk"), &report);
         assert_eq!(plan.blocked_entries, 1);
         assert_eq!(plan.entries.len(), 0);
+        assert_eq!(plan.blocked_reasons.len(), 1);
+    }
+
+    #[test]
+    fn unreadable_sources_are_blocked() {
+        let mut item = entry(\"workspace\", \"/home/user/workspace\", 10, MigrationAdvice::CopyCandidate);
+        item.readable = false;
+        let report = StorageReport { entries: vec![item], total_bytes: 10, unreadable_entries: 1 };
+        let plan = build_plan(Path::new(\"/home/user\"), Path::new(\"/Volumes/DevDisk\"), &report);
+        assert_eq!(plan.copy_bytes, 0);
+        assert_eq!(plan.blocked_entries, 1);
+    }
+
+    #[test]
+    fn destination_inside_source_is_blocked() {
+        let report = StorageReport { entries: vec![entry(\"workspace\", \"/home/user/workspace\", 10, MigrationAdvice::CopyCandidate)], total_bytes: 10, unreadable_entries: 0 };
+        let plan = build_plan(Path::new(\"/home/user\"), Path::new(\"/home/user/workspace/DevDisk\"), &report);
+        assert_eq!(plan.copy_bytes, 0);
+        assert_eq!(plan.blocked_entries, 1);
     }
 
     #[test]
