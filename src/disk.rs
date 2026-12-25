@@ -4,6 +4,7 @@ use std::path::PathBuf;
 pub struct DiskCandidate { pub name: String, pub path: PathBuf, pub mounted: bool, pub has_manifest: bool }
 
 pub fn detect_candidates() -> Vec<DiskCandidate> {
+    #[allow(unused_mut)]
     let mut candidates = Vec::new();
     #[cfg(target_os = "macos")]
     for name in ["DevMac","DevWin","Shared"] {
