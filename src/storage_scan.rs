@@ -178,6 +178,17 @@ pub fn home() -> Result<PathBuf> {
     ensure!(path.is_absolute(), "invalid home directory");
     guard::directory(&path)
 }
+
+// Only identifiers from the live inventory can select a batch source.
+pub fn copy_source(home: &Path, name: &str) -> Result<(&'static str, PathBuf)> {
+    let &(label, relative, _, _) = TARGETS
+        .iter()
+        .find(|(n, _, _, a)| *a == CopyCandidate && n.eq_ignore_ascii_case(name))
+        .context("select Books, Knowledge, Source or Workspace")?;
+    let path = guard::checked(home, Path::new(relative))?;
+    Ok((label, guard::directory(&path)?))
+}
+
 fn summarize(mut entries: Vec<Entry>, estimated: bool) -> Report {
     entries.sort_by(|a, b| b.bytes.cmp(&a.bytes).then_with(|| a.name.cmp(&b.name)));
     let mut report = Report {

@@ -11,6 +11,8 @@ use std::{
 };
 use walkdir::WalkDir;
 
+pub mod batch;
+
 const PENDING: &str = ".devdisk-partial";
 const RECEIPT: &str = ".devdisk-receipt.json";
 
@@ -49,6 +51,11 @@ fn private(name: &str) -> bool {
             | ".codex"
             | ".claude"
             | ".pi"
+            | ".mcp"
+            | "mcp.json"
+            | ".mcp.json"
+            | "gradle.properties"
+            | ".devdisk-batch.json"
             | ".m2"
             | ".cargo"
             | ".npmrc"
@@ -110,6 +117,13 @@ fn permitted(entry: &walkdir::DirEntry, m: &fs::Metadata) -> bool {
 }
 
 pub fn plan(src: &Path, dst: &Path, restore: bool) -> Result<Plan> {
+    let parent = parent(dst)?;
+    let destination = parent.join(dst.file_name().context("destination needs a name")?);
+    guard::absent(&destination)?;
+    inspect(src, destination, &parent, restore)
+}
+
+fn inspect(src: &Path, destination: PathBuf, parent: &Path, restore: bool) -> Result<Plan> {
     let source = guard::directory(src)?;
     ensure!(
         source.parent().is_some()
@@ -119,16 +133,13 @@ pub fn plan(src: &Path, dst: &Path, restore: bool) -> Result<Plan> {
                 .any(|s| private(&s.to_string_lossy())),
         "unsupported or sensitive source"
     );
-    let parent = parent(dst)?;
-    let destination = parent.join(dst.file_name().context("destination needs a name")?);
-    guard::absent(&destination)?;
     for ancestor in parent.ancestors() {
         ensure!(
             !same_file::is_same_file(ancestor, &source)?,
             "destination inside source"
         );
     }
-    let available_bytes = fs2::available_space(&parent)?;
+    let available_bytes = fs2::available_space(parent)?;
     let mut plan = Plan {
         source: source.clone(),
         destination,
@@ -226,11 +237,10 @@ fn disk_lock(path: &Path) -> Result<Option<fs::File>> {
     Ok(None)
 }
 
-fn copy_one(from: &Path, to: &Path) -> Result<()> {
+fn copy_into(from: &Path, output: &mut fs::File) -> Result<()> {
     let mut input = fs::File::open(from)?;
     let m = input.metadata()?;
-    let mut output = fs::File::create_new(to)?;
-    let copied = io::copy(&mut input, &mut output)?;
+    let copied = io::copy(&mut input, output)?;
     ensure!(copied == m.len(), "file changed while copying");
     #[cfg(unix)]
     {
@@ -270,7 +280,7 @@ pub fn execute(src: &Path, dst: &Path, restore: bool) -> Result<Receipt> {
         if meta.is_dir() {
             fs::create_dir(&to)?
         } else {
-            copy_one(&from, &to)?
+            copy_into(&from, &mut fs::File::create_new(&to)?)?
         }
     }
     let source = digest(&plan.source, restore)?;

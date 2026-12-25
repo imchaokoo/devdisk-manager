@@ -134,6 +134,17 @@ enum Action {
     },
     /// 校验备份文件及目录
     Verify { path: PathBuf },
+    /// 批量复制选中的 Books、Knowledge、Source、Workspace。默认只预览
+    Batch {
+        root: PathBuf,
+        id: String,
+        #[arg(required = true)]
+        items: Vec<String>,
+        #[arg(long)]
+        resume: bool,
+        #[arg(long)]
+        confirm: bool,
+    },
     /// 验证后恢复至新目录
     Restore {
         source: PathBuf,
@@ -253,6 +264,15 @@ fn main() -> Result<()> {
             }
         }
         Action::Verify { path } => output::json(&migration::verify(&path)?)?,
+        Action::Batch {
+            root,
+            id,
+            items,
+            resume,
+            confirm,
+        } => {
+            migration::batch::run(&Disk::open(&root)?, &id, &items, resume, confirm)?;
+        }
         Action::Restore {
             source,
             destination,

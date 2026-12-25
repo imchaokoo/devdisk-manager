@@ -261,3 +261,57 @@ fn partial_sources_and_aliased_destinations_are_blocked() {
     assert!(plan["entries"].as_array().unwrap().is_empty());
     assert!(!home.join("workspace/nested/dev").exists());
 }
+
+#[test]
+fn batch_preflights_every_source_and_resumes_without_replacing_files() {
+    let temp = tempfile::tempdir().unwrap();
+    let home = temp.path();
+    ok(home, &["simulate"]);
+    fs::create_dir(home.join("books")).unwrap();
+    fs::write(home.join("books/a"), "abc").unwrap();
+    fs::create_dir(home.join("知识库")).unwrap();
+    fs::write(home.join("知识库/b"), "def").unwrap();
+    let mut args = vec!["batch", "simulator", "demo", "Books", "Knowledge"];
+    let preview = ok(home, &args);
+    assert_eq!(preview["ready"], true);
+    assert_eq!(preview["verified"], false);
+    let dest = Path::new(preview["directory"].as_str().unwrap());
+    assert!(!dest.exists());
+
+    fs::write(home.join("知识库/.env"), "placeholder").unwrap();
+    assert_eq!(ok(home, &args)["ready"], false);
+    args.push("--confirm");
+    assert!(!invoke(home, &args).status.success());
+    assert!(!dest.exists());
+    fs::remove_file(home.join("知识库/.env")).unwrap();
+
+    let result = ok(home, &args);
+    assert_eq!(result["verified"], true);
+    assert!(!invoke(home, &args).status.success());
+    args.push("--resume");
+    let resumed = ok(home, &args);
+    assert_eq!(resumed["reused_files"], 2);
+    assert_eq!(resumed["reused_bytes"], 6);
+    assert_eq!(fs::read(home.join("books/a")).unwrap(), b"abc");
+    let backup = dest.join("Books");
+    let path = backup.to_str().unwrap();
+    ok(home, &["verify", path]);
+    ok(home, &["restore", path, "restored", "--confirm"]);
+    assert_eq!(fs::read(home.join("restored/a")).unwrap(), b"abc");
+    fs::write(backup.join("a"), "bad").unwrap();
+    assert!(!invoke(home, &args).status.success());
+    assert_eq!(fs::read(backup.join("a")).unwrap(), b"bad");
+}
+
+#[test]
+fn batch_rejects_arbitrary_paths_and_duplicate_sources() {
+    let temp = tempfile::tempdir().unwrap();
+    let home = temp.path();
+    ok(home, &["simulate"]);
+    fs::create_dir(home.join("books")).unwrap();
+    fs::create_dir(home.join("知识库")).unwrap();
+    for (id, name) in [("../x", "Knowledge"), ("id", ".ssh"), ("id", "books")] {
+        let args = ["batch", "simulator", id, "Books", name, "--confirm"];
+        assert!(!invoke(home, &args).status.success());
+    }
+}

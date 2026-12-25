@@ -26,6 +26,17 @@ fn select(len: usize) -> Result<usize> {
     Ok(n - 1)
 }
 
+fn selection(input: &str, count: usize) -> Result<Vec<usize>> {
+    let mut selected = Vec::new();
+    for part in input.split([',', '，']) {
+        let n = part.trim().parse::<usize>()?;
+        ensure!((1..=count).contains(&n), "序号超出范围");
+        ensure!(!selected.contains(&(n - 1)), "重复的序号");
+        selected.push(n - 1);
+    }
+    Ok(selected)
+}
+
 fn pick() -> Result<Disk> {
     let mut disks = disk::candidates(None);
     for (i, d) in disks.iter().enumerate() {
@@ -47,7 +58,7 @@ fn pick() -> Result<Disk> {
 }
 
 fn migrate(disk: &Disk) -> Result<()> {
-    let env = session::Environment::read(disk, None)?;
+    session::Environment::read(disk, None)?;
     println!("正在统计本机开发目录。大目录可能需要一些时间。");
     let report = storage_scan::scan(&storage_scan::home()?, true)?;
     output::storage(&report);
@@ -55,14 +66,14 @@ fn migrate(disk: &Disk) -> Result<()> {
         .entries
         .iter()
         .filter(|e| {
-            e.advice == Advice::CopyCandidate
+            (e.advice == Advice::CopyCandidate && e.skipped == 0)
                 || (cfg!(target_os = "macos")
                     && e.category == "Application"
                     && apps::supported(&e.path))
         })
         .collect();
     ensure!(!choices.is_empty(), "没有找到支持自动复制的目录或应用");
-    println!("\n请选择一项。包含 Git 仓库的工作区请用菜单中的克隆功能。");
+    println!("\n普通目录可多选，Mac 应用请单独选择。包含 Git 仓库的项目请用菜单 5。");
     for (i, e) in choices.iter().enumerate() {
         println!(
             "{}  {:?}  {}",
@@ -71,27 +82,33 @@ fn migrate(disk: &Disk) -> Result<()> {
             storage_scan::format_bytes(e.bytes)
         )
     }
-    let entry = choices[select(choices.len())?];
-    if entry.category == "Application" {
-        apps::import(disk, &entry.path, false)?;
-        if yes("确认应用已关闭，复制到开发盘并保留本机原件？[y/N]")? {
-            apps::import(disk, &entry.path, true)?
-        }
+    let input = ask("输入序号，多个用逗号分隔，回车取消")?;
+    if input.is_empty() {
         return Ok(());
     }
-    let dest = env
-        .directory
-        .join("Imports")
-        .join(format!("{}-{}", entry.name, nonce()));
-    let plan = migration::plan(&entry.path, &dest, false)?;
-    output::json(&plan)?;
-    ensure!(
-        plan.blocked_entries == 0 && plan.enough_space,
-        "存在受保护文件、链接或空间不足。未复制任何数据。"
-    );
+    let mut names = Vec::new();
+    let selected = selection(&input, choices.len())?;
+    for &index in &selected {
+        let entry = choices[index];
+        if entry.category == "Application" {
+            ensure!(selected.len() == 1, "应用需单独选择");
+            apps::import(disk, &entry.path, false)?;
+            if yes("确认应用已关闭，复制到开发盘并保留本机原件？[y/N]")? {
+                apps::import(disk, &entry.path, true)?
+            }
+            return Ok(());
+        }
+        names.push(entry.name.clone());
+    }
+    let previous = ask("新任务请回车。续传请输入原任务编号，并选择与上次相同的目录")?;
+    let resume = !previous.is_empty();
+    let id = if resume { previous } else { nonce() };
+    println!("任务编号 {id} · {}。中断后可用该编号继续。", names.join(", "));
+    if !migration::batch::run(disk, &id, &names, resume, false)? {
+        bail!("发现受保护文件或可用空间不足，未复制任何内容");
+    }
     if yes("确认源文件已停止写入且没有敏感内容，复制并校验？[y/N]")? {
-        let _guard = disk.lock(false)?;
-        output::json(&migration::execute(&entry.path, &dest, false)?)?;
+        migration::batch::run(disk, &id, &names, resume, true)?;
         println!("校验通过，原件仍保留。");
     }
     Ok(())
@@ -182,4 +199,17 @@ pub fn run() -> Result<()> {
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn batch_selection_is_one_based_and_rejects_invalid_items() {
+        assert_eq!(selection("2, 1，3", 3).unwrap(), vec![1, 0, 2]);
+        for bad in ["0", "4", "1,1", "1,", "..", ""] {
+            assert!(selection(bad, 3).is_err());
+        }
+    }
 }

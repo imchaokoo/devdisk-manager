@@ -75,6 +75,24 @@ devdisk-manager clone "$ROOT" https://github.com/imchaokoo/devdisk-manager.git d
 
 也支持 `git@host:group/project.git`。不在 URL 中填写令牌。单独保存未跟踪文件、本地配置和尚未推送的分支。
 
+## 批量选择与文件级续传
+
+菜单 3 支持逗号分隔的序号（例如 `1,3`）。应用需单独选择。新任务回车生成编号，记录编号和所选名称。需要续传时在同一台电脑选择相同的目录并填回原编号。先停止源目录写入并备份重要文件。
+
+命令行从本机用户目录选择现有的 `Books`（books）、`Knowledge`（知识库）、`Workspace`（workspace）、`Source`（source/repos）。下面以已初始化的模拟盘为例，确认前请按实际大小检查本机可用空间。
+
+```sh
+devdisk-manager batch ./simulator demo-1 Books Knowledge
+devdisk-manager batch ./simulator demo-1 Books Knowledge --confirm
+devdisk-manager batch ./simulator demo-1 Books Knowledge --resume
+devdisk-manager batch ./simulator demo-1 Books Knowledge --resume --confirm
+```
+
+- 默认只预览。任一项命中保护规则或总空间不足时，整批拒绝开始。任务 ID 限 1 至 48 位英文字母、数字及短横线。备份在当前平台的 `Imports/batch-任务编号/目录名` 下，各项独立使用 `verify` 和 `restore`。
+- 确认后先计算每个来源的内容摘要，再写入批次清单。进度写到标准错误，标准输出为 JSON。仅在全部项目校验完成后才会返回 `verified: true`。原件始终保留。
+- 续传会重新读取并核对源文件、硬盘 ID、平台、批次和已有副本。已完成文件复用，正在写入的文件从头重传。校验失败时保留原状，查清原因后另建任务。正常的校验耗时随数据量增加。
+- 中断可能在批次目录中留下临时文件。程序不会自动清理或覆盖它们。若任务清单或进度标识尚未写完或损坏，请保留现场并换新编号。不同批次不能共用目录。单目录 `copy` 仍采用新目录重试方式。
+
 ## 普通文件复制与恢复
 
 先关闭写入源目录的程序，确保另有可用备份。以下使用已存在的开发盘 Imports 作为父目录。Intel Mac 将 mac-arm64 改为 mac-x64。
@@ -91,7 +109,7 @@ devdisk-manager restore "$DEST" "$HOME/books-restored" --confirm
 - `copy` 或 `restore` 不带 `--confirm` 时仅预览。目标父目录必须存在，目标本身不可存在。程序拒绝目录嵌套、链接、重解析点、特殊文件、Git 元数据及部分已知密钥文件名。不提供完整的敏感内容识别。
 - 计划给出逻辑字节、文件数、可用空间和预留估算。写入期间需保证没有其他程序修改源、目标或替换目录。普通复制保留文件内容和目录结构，以及 Unix 文件权限位，不能替代系统备份。不会完整保留扩展属性、ACL、硬链接或资源分叉。
 - 复制成功会写入 `.devdisk-receipt.json`，存储按路径排序的目录结构和内容摘要。不要编辑备份目录。新增、缺失或修改文件均可能导致校验失败，包括应用写入的辅助文件。摘要仅用于发现意外变化，不能验证介质可信度。
-- 发生中断时保留 `.devdisk-partial` 和原件。重新连接并核对盘 ID 后，选择另一个新目录重试。当前版本不做断点续传、不自动删除残留。恢复使用新的目录，验证通过后再决定如何使用原件。
+- 发生中断时保留 `.devdisk-partial` 和原件。重新连接并核对盘 ID 后，选择另一个新目录重试。单目录操作不自动续传或清理残留。恢复使用新的目录，验证通过后再决定如何使用原件。
 
 ## Mac 应用
 
