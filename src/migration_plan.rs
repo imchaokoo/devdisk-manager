@@ -1,6 +1,6 @@
 use std::path::{Path, PathBuf};
 
-use crate::storage_scan::{MigrationAdvice, StorageEntry, StorageReport};
+use crate::storage_scan::{MigrationAdvice, StorageReport};
 
 #[derive(Debug, Clone)]
 pub struct PlanEntry {
@@ -205,6 +205,8 @@ mod tests {
         let json = render_json(&plan);
         assert!(json.contains("copyBytes"));
         assert!(json.contains("/home/user/workspace"));
-        assert!(json.contains("/Volumes/DevDisk/DevMac/Environment/workspace"));
+        let expected = PathBuf::from("/Volumes/DevDisk/DevMac/Environment/workspace");
+        assert!(plan.entries[0].destination.ends_with("DevMac/Environment/workspace"));
+        assert_eq!(plan.entries[0].destination, expected);
     }
 }
