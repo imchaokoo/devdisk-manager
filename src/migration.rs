@@ -39,7 +39,7 @@ pub struct Receipt {
     sha256: String,
 }
 
-fn private(name: &str) -> bool {
+pub(crate) fn private(name: &str) -> bool {
     let name = name.to_ascii_lowercase();
     matches!(
         name.as_str(),
@@ -237,7 +237,7 @@ fn disk_lock(path: &Path) -> Result<Option<fs::File>> {
     Ok(None)
 }
 
-fn copy_into(from: &Path, output: &mut fs::File) -> Result<()> {
+pub(crate) fn copy_into(from: &Path, output: &mut fs::File) -> Result<()> {
     let mut input = fs::File::open(from)?;
     let m = input.metadata()?;
     let copied = io::copy(&mut input, output)?;

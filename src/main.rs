@@ -10,6 +10,7 @@ mod migration;
 mod migration_plan;
 mod output;
 mod scanner;
+mod sdk;
 mod session;
 mod simulator;
 mod storage_scan;
@@ -94,17 +95,27 @@ enum Action {
         #[arg(default_value = ".")]
         root: PathBuf,
     },
+    /// 管理当前平台的 SDK 版本和导入校验
+    Sdk {
+        root: PathBuf,
+        #[command(subcommand)]
+        action: sdk::Action,
+    },
     /// 查看隔离的环境变量，模拟盘可指定 --profile
     Env {
         root: PathBuf,
         #[arg(long)]
         profile: Option<String>,
+        #[arg(long)]
+        sdk: Vec<sdk::Pin>,
     },
     /// 指定 --confirm 后打开独立终端或运行 -- 后面的程序
     Run {
         root: PathBuf,
         #[arg(long)]
         confirm: bool,
+        #[arg(long)]
+        sdk: Vec<sdk::Pin>,
         #[arg(last = true)]
         command: Vec<std::ffi::OsString>,
     },
@@ -235,15 +246,18 @@ fn main() -> Result<()> {
             let _lock = disk.lock(false)?;
             output::json(&disk)?;
         }
-        Action::Env { root, profile } => output::json(&session::Environment::read(
+        Action::Sdk { root, action } => sdk::run(&Disk::open(&root)?, action)?,
+        Action::Env { root, profile, sdk } => output::json(&session::Environment::with_pins(
             &Disk::open(&root)?,
             profile.as_deref(),
+            &sdk,
         )?)?,
         Action::Run {
             root,
             confirm,
+            sdk,
             command,
-        } => session::run(&Disk::open(&root)?, &command, confirm)?,
+        } => session::run_with_pins(&Disk::open(&root)?, &command, confirm, &sdk)?,
         Action::Watch { root, once } => session::watch(root.as_deref(), once)?,
         Action::Clone {
             root,

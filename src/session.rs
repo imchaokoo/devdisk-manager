@@ -1,7 +1,7 @@
 use crate::{
     disk, guard,
     manifest::{Disk, Role},
-    output,
+    output, sdk,
 };
 use anyhow::{bail, ensure, Context, Result};
 use serde::Serialize;
@@ -24,6 +24,19 @@ pub fn host_profile() -> Option<&'static str> {
     }
 }
 
+pub fn profile<'a>(disk: &Disk, requested: Option<&'a str>) -> Result<&'a str> {
+    let simulator = disk.marker.role == Role::Simulation;
+    let name = requested
+        .or(host_profile())
+        .or(if simulator { Some("mac-arm64") } else { None })
+        .context("unsupported host, try simulate")?;
+    ensure!(
+        simulator || Some(name) == host_profile(),
+        "profile override is only available on a simulator"
+    );
+    Ok(name)
+}
+
 #[derive(Serialize, Debug)]
 pub struct Environment {
     disk_id: String,
@@ -31,18 +44,15 @@ pub struct Environment {
     pub directory: PathBuf,
     variables: BTreeMap<&'static str, PathBuf>,
     path_prepend: Vec<PathBuf>,
+    sdk_versions: sdk::Versions,
 }
 impl Environment {
     pub fn read(disk: &Disk, requested: Option<&str>) -> Result<Self> {
-        let simulator = disk.marker.role == Role::Simulation;
-        let name = requested
-            .or(host_profile())
-            .or(if simulator { Some("mac-arm64") } else { None })
-            .context("unsupported host, try simulate")?;
-        ensure!(
-            simulator || Some(name) == host_profile(),
-            "profile override is only available on a simulator"
-        );
+        Self::with_pins(disk, requested, &[])
+    }
+
+    pub fn with_pins(disk: &Disk, requested: Option<&str>, pins: &[sdk::Pin]) -> Result<Self> {
+        let name = profile(disk, requested)?;
         let directory = disk.profile(name)?;
         let mut variables = BTreeMap::new();
         for (key, rel) in [
@@ -63,36 +73,21 @@ impl Environment {
             variables.insert(key, path);
         }
         let mut path_prepend = Vec::new();
-        for (sdk, key) in [
-            ("jdk", Some("JAVA_HOME")),
-            ("maven", Some("MAVEN_HOME")),
-            ("gradle", Some("GRADLE_HOME")),
-            ("flutter", Some("FLUTTER_ROOT")),
-            ("node", None),
-            ("python", None),
-            ("rust", None),
-            ("cli", None),
-        ] {
-            let rel = Path::new("SDK").join(sdk);
-            let base = directory.join(&rel);
-            if !base.try_exists()? {
-                continue;
-            }
-            guard::checked(&directory, &rel)?;
-            let bin = if name == "windows-x64" && matches!(sdk, "python" | "node") {
-                base.clone()
-            } else {
-                base.join("bin")
-            };
-            guard::directory(&bin).with_context(|| format!("invalid SDK {}", bin.display()))?;
-            if let Some(key) = key {
+        let sdks = sdk::resolve(disk, name, &directory.join("SDK"), pins)?;
+        for (tool, base, bin) in sdks.paths {
+            if let Some(key) = tool.variable() {
                 variables.insert(key, base.clone());
             }
             path_prepend.push(bin);
-            if name == "windows-x64" && sdk == "python" && base.join("Scripts").try_exists()? {
+            if name == "windows-x64" && tool == sdk::Tool::Python && base.join("Scripts").try_exists()? {
                 guard::directory(&base.join("Scripts"))?;
                 path_prepend.push(base.join("Scripts"));
             }
+        }
+        let cli = directory.join("SDK/cli");
+        if cli.try_exists()? {
+            guard::directory(&cli)?;
+            path_prepend.push(guard::directory(&cli.join("bin"))?);
         }
         Ok(Self {
             disk_id: disk.marker.disk_id.clone(),
@@ -100,6 +95,7 @@ impl Environment {
             directory,
             variables,
             path_prepend,
+            sdk_versions: sdks.selected,
         })
     }
     fn command(&self, args: &[OsString]) -> Result<Command> {
@@ -141,8 +137,12 @@ fn shell() -> Command {
 }
 
 pub fn run(disk: &Disk, args: &[OsString], confirm: bool) -> Result<()> {
+    run_with_pins(disk, args, confirm, &[])
+}
+
+pub fn run_with_pins(disk: &Disk, args: &[OsString], confirm: bool, pins: &[sdk::Pin]) -> Result<()> {
     let _lease = disk.lock(false)?;
-    let environment = Environment::read(disk, None)?;
+    let environment = Environment::with_pins(disk, None, pins)?;
     if !confirm {
         return output::json(&environment);
     }
