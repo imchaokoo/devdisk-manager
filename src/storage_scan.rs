@@ -58,6 +58,12 @@ const TARGETS: &[ScanTarget] = &[
     ScanTarget { name: "User Applications", relative: "Applications", kind: DataKind::Application, advice: MigrationAdvice::ReviewRequired },
     ScanTarget { name: "Workspace", relative: "workspace", kind: DataKind::Project, advice: MigrationAdvice::CopyCandidate },
     ScanTarget { name: "Development", relative: "development", kind: DataKind::Development, advice: MigrationAdvice::CopyCandidate },
+    ScanTarget { name: "Flutter SDK", relative: "development/flutter-3.44.7", kind: DataKind::Development, advice: MigrationAdvice::ReviewRequired },
+    ScanTarget { name: "NVM Node installations", relative: ".nvm", kind: DataKind::Development, advice: MigrationAdvice::ReviewRequired },
+    ScanTarget { name: "Rust toolchains", relative: ".rustup", kind: DataKind::Development, advice: MigrationAdvice::ReviewRequired },
+    ScanTarget { name: "Gradle cache", relative: ".gradle/caches", kind: DataKind::Cache, advice: MigrationAdvice::CacheRebuildable },
+    ScanTarget { name: "Python pip cache", relative: "Library/Caches/pip", kind: DataKind::Cache, advice: MigrationAdvice::CacheRebuildable },
+    ScanTarget { name: "Python virtual environments", relative: "venvs", kind: DataKind::Development, advice: MigrationAdvice::ReviewRequired },
     ScanTarget { name: "Knowledge", relative: "知识库", kind: DataKind::UserData, advice: MigrationAdvice::CopyCandidate },
     ScanTarget { name: "Books", relative: "books", kind: DataKind::UserData, advice: MigrationAdvice::CopyCandidate },
     ScanTarget { name: "Backups", relative: "backups", kind: DataKind::UserData, advice: MigrationAdvice::ReviewRequired },
@@ -237,6 +243,22 @@ mod tests {
         assert_eq!(report.entries[0].name, "Workspace");
         assert_eq!(report.entries[0].bytes, 5);
         let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn sensitive_credentials_are_never_copy_candidates() {
+        let targets = TARGETS.iter().filter(|target| target.name.contains("credentials"));
+        for target in targets {
+            assert_eq!(target.advice, MigrationAdvice::KeepLocal);
+        }
+    }
+
+    #[test]
+    fn sdk_and_cache_targets_are_distinguished() {
+        let flutter = TARGETS.iter().find(|target| target.name == "Flutter SDK").unwrap();
+        let gradle = TARGETS.iter().find(|target| target.name == "Gradle cache").unwrap();
+        assert_eq!(flutter.advice, MigrationAdvice::ReviewRequired);
+        assert_eq!(gradle.advice, MigrationAdvice::CacheRebuildable);
     }
 
     #[test]
