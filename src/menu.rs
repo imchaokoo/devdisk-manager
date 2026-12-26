@@ -7,7 +7,7 @@ use crate::{
 use anyhow::{bail, ensure, Result};
 use std::{
     io::{self, IsTerminal, Write},
-    path::PathBuf,
+    path::{Path, PathBuf},
 };
 
 pub(crate) fn ask(prompt: &str) -> Result<String> {
@@ -235,7 +235,11 @@ pub fn run() -> Result<()> {
         println!(" 7 监听插入并询问    8 使用本地模拟盘    9 仅查看扫描结果");
         println!("10 无盘自检         11 管理 SDK 版本    12 查找本机 SDK");
         println!("13 IDE 配置和插件   14 新盘只读检查     15 首次接盘向导");
-        println!("16 拔插校验          0 退出");
+        println!("16 拔插校验         17 AI 工具盘点       18 AI 配置快照       19 快照列表");
+        println!("20 AI 恢复预览       21 AI 迁移链接检查    22 AI 单文件恢复");
+        println!("23 AI 本机回滚       24 AI 主目录迁移与链接");
+        println!("25 Skills 管理       26 MCP 配置检查");
+        println!(" 0 退出");
         let input = ask("请选择")?;
         if input == "0" {
             break;
@@ -258,6 +262,69 @@ pub fn run() -> Result<()> {
                     println!("无盘自检通过。临时样例已清理，未测试物理硬盘。");
                 }
                 "13" => ide::menu::manage(selected.as_ref())?,
+                "17" => crate::ai::display()?,
+                "19" => {
+                    let root = ask("输入已挂载的 DevDisk 根目录")?;
+                    crate::ai::list_snapshots(Path::new(&root))?;
+                }
+                "20" => {
+                    let root = ask("输入已挂载的 DevDisk 根目录")?;
+                    let snapshot = ask("输入快照 ID")?;
+                    crate::ai::preview_restore(Path::new(&root), &snapshot)?;
+                }
+                "24" => crate::ai_links::actions::menu()?,
+                "25" => crate::ai_links::skills::menu()?,
+                "26" => {
+                    let directory = ask("配置根目录（回车检查当前用户主目录）")?;
+                    let path = (!directory.is_empty()).then(|| Path::new(&directory));
+                    crate::mcp::run(path)?;
+                }
+                "21" => {
+                    let root = ask("输入 DevDisk 绝对路径（可检查尚未连接的盘）")?;
+                    let root = if root.is_empty() {
+                        selected
+                            .as_ref()
+                            .map(|disk| disk.root.clone())
+                            .ok_or_else(|| anyhow::anyhow!("请先指定盘路径"))?
+                    } else {
+                        PathBuf::from(root)
+                    };
+                    crate::ai_links::run(&root, None, false)?;
+                }
+                "22" => {
+                    let root = PathBuf::from(ask("输入已挂载的 DevDisk 根目录")?);
+                    let snapshot = ask("输入快照 ID")?;
+                    let choices = [
+                        ("codex", "config"),
+                        ("pi", "settings"),
+                        ("pi", "mcp_config"),
+                        ("claude_code", "settings"),
+                        ("claude_code", "mcp_config"),
+                    ];
+                    for (index, (tool, kind)) in choices.iter().enumerate() {
+                        println!("{}  {tool}/{kind}", index + 1);
+                    }
+                    let (tool, kind) = choices[select(choices.len())?];
+                    crate::ai::restore_selected(&root, &snapshot, tool, kind, false)?;
+                    if yes("已检查可信快照内容并关闭目标工具，确认恢复单文件？[y/N]")?
+                    {
+                        crate::ai::restore_selected(&root, &snapshot, tool, kind, true)?;
+                    }
+                }
+                "23" => {
+                    let undo = ask("输入本机回滚编号")?;
+                    crate::ai::rollback_restore(&undo, false)?;
+                    if yes("已关闭目标工具，确认回滚？[y/N]")? {
+                        crate::ai::rollback_restore(&undo, true)?;
+                    }
+                }
+                "18" => {
+                    let root = ask("输入已挂载的 DevDisk 根目录")?;
+                    crate::ai::snapshot(Path::new(&root), false)?;
+                    if yes("确认创建 AI 配置快照？[y/N]")? {
+                        crate::ai::snapshot(Path::new(&root), true)?;
+                    }
+                }
                 "14" => crate::volumes::run()?,
                 "15" => selected = Some(crate::setup::interactive()?),
                 "12" => {

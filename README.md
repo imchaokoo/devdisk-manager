@@ -1,8 +1,10 @@
 # DevDisk Manager
 
-一块 SSD 在 Apple Silicon Mac、Intel Mac 和 Windows 11 x64 之间切换开发。0.6.0-preview.1 是 Rust 命令行预览版，带中文交互菜单。默认保留原件，首次使用可以先跑模拟盘。
+一块 SSD 在 Apple Silicon Mac、Intel Mac 和 Windows 11 x64 之间切换开发。0.6.0-preview.2 是 Rust 命令行预览版，带中文交互菜单。默认保留原件，首次使用可以先跑模拟盘。
 
 [Windows 和 Linux 检查](https://github.com/imchaokoo/devdisk-manager/actions/workflows/rust-ci.yml) · [Mac 原生检查和通用包](https://github.com/imchaokoo/devdisk-manager/actions/workflows/macos-native.yml) · [迁移与恢复指南](docs/usage.md)
+
+[明日试用清单](docs/trial-preview-2.md) · [MCP 盘点范围](docs/mcp-inventory.md)
 
 ## 快速试用
 
@@ -31,6 +33,22 @@
 菜单 **13 IDE 配置和插件** 可在无盘时扫描 VS Code、IntelliJ IDEA 和 DataGrip。用菜单 1 选择已初始化的 Shared 后，在 13 里备份偏好与插件清单。换电脑后先对比，再逐文件恢复。恢复前关闭目标 IDE，保留输出中的 `undo` 编号，拔盘后也可回滚。Mac 应用本体仍用菜单 3 单独复制。
 
 VS Code 仅合并受支持的编辑器偏好。可明确授权本机 VS Code 联网补装缺失的单个扩展。JetBrains 仅处理用户代码风格、配色、快捷键方案和插件目录清单。详见 [IDE 配置与插件](docs/usage.md#ide-配置与插件)。
+
+## AI 开发工具迁移检查
+
+菜单 **21** 或下面的命令可只读检查 Codex、Pi 和 Claude Code 的主目录是否仍在本机、是否指向预期开发盘以及本机原件备份是否存在。支持已经手工迁移到 DevDisk/AI 的 Mac 目录，以及按平台隔离的 DevDisk 目录。不要求已连接盘才能判定预期链接位置。
+
+~~~sh
+devdisk-manager ai-links /Volumes/DevMac/DevDisk
+~~~
+
+只检查路径和链接状态，不读取配置正文、不启动工具、不修复或删除任何数据。路径匹配不能代替实盘身份及运行验收。配置快照单文件恢复和离线回滚可通过菜单 **22、23** 操作；链接路径仍不允许写入。详见 [AI 迁移链接检查](docs/usage.md#ai-迁移链接检查)。
+
+菜单 **24** 支持单个 AI 工具的完整主目录迁移、连接已有数据和迁回本机。默认预览并生成绑定源数据摘要的确认码，写入前必须退出工具。仅支持已登记、可信的开发盘。完整主目录可能包含密钥和会话，务必使用仅本人可访问的盘；原始数据始终保留。菜单 24 也支持在 SSD 缺失时预览并恢复明确选择的本机历史备份。详见 [AI 主目录迁移](docs/usage.md#ai-主目录迁移与恢复)。
+
+菜单 **25** 支持三种 AI 工具常见用户 Skills 目录的盘点、单独导出到盘上版本库及指定版本安装。按内容摘要保存新版本，不覆盖已有本机 Skill，也不运行脚本。详见 [Skills 版本库](docs/usage.md#skills-版本库)。
+
+菜单 **26 MCP 配置检查** 可检查默认用户目录或指定配置根目录，只输出结构问题和传输方式，不输出配置值。目前仅支持顶层 `mcpServers` JSON；不包含 Codex TOML 或 MCP 服务运行测试。
 
 ## SDK 多版本
 
