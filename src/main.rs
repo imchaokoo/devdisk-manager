@@ -46,6 +46,8 @@ enum Action {
         #[arg(long)]
         confirm: bool,
     },
+    /// List validated AI configuration snapshots on a DevDisk
+    AiSnapshots { root: PathBuf },
     /// IDE 配置快照、差异、离线回滚和插件管理
     Ide {
         #[command(subcommand)]
@@ -220,6 +222,7 @@ fn main() -> Result<()> {
         .unwrap_or(Action::Doctor { json: false })
     {
         Action::AiSnapshot { root, confirm } => ai::snapshot(&root, confirm)?,
+        Action::AiSnapshots { root } => ai::list_snapshots(&root)?,
         Action::AiScan { json } => {
             if json {
                 output::json(&ai::scan()?)?;
