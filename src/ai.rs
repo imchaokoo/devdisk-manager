@@ -903,7 +903,12 @@ fn rollback_at(home: &Path, id: &str, confirm: bool) -> Result<()> {
         original: current,
         expected: digest(undo.original.as_deref()),
     };
-    crate::output::json(&apply_restore(home, redo, undo.original.as_deref(), confirm)?)
+    crate::output::json(&apply_restore(
+        home,
+        redo,
+        undo.original.as_deref(),
+        confirm,
+    )?)
 }
 
 /// Compare two snapshot manifests by file status and SHA-256, without restoring files.
