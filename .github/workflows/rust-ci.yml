@@ -19,24 +19,42 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       - name: Install stable Rust
         uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
 
-      - name: Apply Rust formatting
-        run: cargo fmt --all
-
       - name: Check formatting
         run: cargo fmt --all -- --check
 
       - name: Compile
-        run: cargo check --all-targets
+        run: cargo check --locked --all-targets
 
       - name: Run tests
-        run: cargo test --all-targets
+        run: cargo test --locked --all-targets
 
       - name: Run Clippy
-        run: cargo clippy --all-targets -- -D warnings
+        run: cargo clippy --locked --all-targets -- -D warnings
+
+      - name: Build Windows portable package
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          cargo build --locked --release
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          New-Item -ItemType Directory -Path portable
+          Copy-Item target/release/devdisk-manager.exe, scripts/*.cmd, scripts/README.txt, LICENSE portable/
+          ./portable/devdisk-manager.exe --version
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          (Get-FileHash portable/devdisk-manager.exe -Algorithm SHA256).Hash | Set-Content portable/SHA256.txt
+
+      - name: Upload Windows portable package
+        if: runner.os == 'Windows'
+        uses: actions/upload-artifact@v4
+        with:
+          name: devdisk-windows-x64
+          path: portable/
+          if-no-files-found: error
+          retention-days: 30

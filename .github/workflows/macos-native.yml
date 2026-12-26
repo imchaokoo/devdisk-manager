@@ -1,0 +1,57 @@
+name: macOS native checks and universal package
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ["feat/**", "ci/**"]
+    paths:
+      - ".github/workflows/macos-native.yml"
+      - "scripts/*.command"
+
+permissions:
+  contents: read
+
+jobs:
+  macos:
+    name: Native tests and universal CLI (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-26, macos-26-intel]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
+          components: rustfmt, clippy
+      - name: Run tests on the native architecture
+        run: |
+          uname -m
+          sw_vers
+          cargo fmt --all -- --check
+          cargo clippy --all-targets --locked -- -D warnings
+          cargo test --all-targets --locked
+      - name: Build both architectures on each available host
+        run: |
+          cargo build --release --locked --target aarch64-apple-darwin
+          cargo build --release --locked --target x86_64-apple-darwin
+          mkdir DevDisk
+          lipo -create target/{aarch64,x86_64}-apple-darwin/release/devdisk-manager -output DevDisk/devdisk-manager
+          lipo DevDisk/devdisk-manager -verify_arch arm64 x86_64
+          codesign --force --sign - DevDisk/devdisk-manager
+          codesign --verify --strict DevDisk/devdisk-manager
+          cp scripts/*.command scripts/README.txt LICENSE DevDisk/
+          chmod +x DevDisk/*.command DevDisk/devdisk-manager
+          ./DevDisk/devdisk-manager --version
+          ./DevDisk/devdisk-manager simulate --root "$RUNNER_TEMP/DevDisk-test"
+          ./DevDisk/devdisk-manager validate "$RUNNER_TEMP/DevDisk-test"
+          (cd DevDisk && shasum -a 256 devdisk-manager > SHA256.txt)
+          tar -czf DevDisk-macos-universal.tar.gz DevDisk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: devdisk-macos-universal-from-${{ matrix.os }}
+          path: DevDisk-macos-universal.tar.gz
+          if-no-files-found: error
+          retention-days: 30

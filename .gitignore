@@ -30,3 +30,10 @@ rustc-ice-*.txt
 .env.*
 .idea/
 .vscode/
+
+# Local layouts, inventories and personal configuration
+/DevDisk/
+/simulator/
+/mac_storage_audit*.txt
+/inventory*.json
+/audit*.json
