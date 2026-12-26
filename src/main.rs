@@ -54,6 +54,11 @@ enum Action {
         #[command(subcommand)]
         action: ai_links::actions::Action,
     },
+    /// Skills 清单、版本库、导出与安装
+    Skills {
+        #[command(subcommand)]
+        action: ai_links::skills::Action,
+    },
     /// Preview or explicitly create a safe AI CLI configuration snapshot
     AiSnapshot {
         root: PathBuf,
@@ -264,6 +269,7 @@ fn main() -> Result<()> {
             json,
         } => ai_links::run(&root, profile.as_deref(), json)?,
         Action::AiHome { action } => ai_links::actions::run(action)?,
+        Action::Skills { action } => ai_links::skills::run(action)?,
         Action::AiSnapshot { root, confirm } => ai::snapshot(&root, confirm)?,
         Action::AiSnapshots { root } => ai::list_snapshots(&root)?,
         Action::AiDiff { root, left, right } => ai::diff_snapshots(&root, &left, &right)?,

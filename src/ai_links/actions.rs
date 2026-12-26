@@ -21,7 +21,7 @@ pub enum Tool {
 }
 
 impl Tool {
-    fn names(self) -> (&'static str, &'static str, &'static str) {
+    pub(super) fn names(self) -> (&'static str, &'static str, &'static str) {
         TOOLS[match self {
             Self::Codex => 0,
             Self::Pi => 1,
@@ -68,11 +68,11 @@ pub enum Action {
 
 #[derive(Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
-struct Tree {
-    files: u64,
-    directories: u64,
-    bytes: u64,
-    sha256: String,
+pub(super) struct Tree {
+    pub(super) files: u64,
+    pub(super) directories: u64,
+    pub(super) bytes: u64,
+    pub(super) sha256: String,
 }
 
 #[derive(Debug, Serialize)]
@@ -97,7 +97,7 @@ fn confirmation(plan: &Plan) -> Result<String> {
     Ok(hash(&serde_json::to_vec(plan)?))
 }
 
-fn private_directory(path: &Path) -> Result<()> {
+pub(super) fn private_directory(path: &Path) -> Result<()> {
     #[cfg(unix)]
     {
         use std::os::unix::fs::DirBuilderExt;
@@ -108,7 +108,7 @@ fn private_directory(path: &Path) -> Result<()> {
     Ok(())
 }
 
-fn directory_child(parent: &Path, name: &str) -> Result<PathBuf> {
+pub(super) fn directory_child(parent: &Path, name: &str) -> Result<PathBuf> {
     let path = parent.join(name);
     match fs::symlink_metadata(&path) {
         Err(error) if error.kind() == io::ErrorKind::NotFound => private_directory(&path)?,
@@ -133,7 +133,7 @@ fn relative_name(root: &Path, path: &Path) -> Result<String> {
 }
 
 // No arbitrary link traversal, special files, or printing of file contents.
-fn tree(root: &Path, allow_pending: bool) -> Result<Tree> {
+pub(super) fn tree(root: &Path, allow_pending: bool) -> Result<Tree> {
     guard::directory(root)?;
     let mut digest = Sha256::new();
     let (mut files, mut directories, mut bytes) = (0u64, 0u64, 0u64);
@@ -172,7 +172,7 @@ fn tree(root: &Path, allow_pending: bool) -> Result<Tree> {
     })
 }
 
-fn require_space(parent: &Path, tree: &Tree) -> Result<()> {
+pub(super) fn require_space(parent: &Path, tree: &Tree) -> Result<()> {
     let required = tree
         .bytes
         .saturating_add((tree.files + tree.directories + 2).saturating_mul(4096))
@@ -210,7 +210,7 @@ fn copy_file(from: &Path, to: &Path) -> Result<()> {
     Ok(())
 }
 
-fn copy_verified(source: &Path, target: &Path, expected: &Tree) -> Result<()> {
+pub(super) fn copy_verified(source: &Path, target: &Path, expected: &Tree) -> Result<()> {
     ensure!(
         !target.starts_with(source) && !source.starts_with(target),
         "nested AI home transfer"
@@ -299,7 +299,7 @@ fn show(plan: &Plan, confirm: Option<&str>) -> Result<bool> {
     Ok(confirm.is_some())
 }
 
-fn lock_local(home: &Path) -> Result<fs::File> {
+pub(super) fn lock_local(home: &Path) -> Result<fs::File> {
     let path = home.join(".devdisk-ai-home.lock");
     let mut options = fs::OpenOptions::new();
     #[cfg(unix)]
@@ -329,7 +329,7 @@ fn migrated_target(disk: &manifest::Disk, profile: &str, folder: &str) -> Result
     Ok(disk.profile(profile)?.join("AI").join(folder).join("Home"))
 }
 
-fn inspect_target(root: &Path, target: &Path) -> Result<Option<PathBuf>> {
+pub(super) fn inspect_target(root: &Path, target: &Path) -> Result<Option<PathBuf>> {
     let relative = target.strip_prefix(root)?;
     let mut path = root.to_owned();
     for component in relative.components() {
@@ -661,7 +661,10 @@ fn recovery_source(home: &Path, tool: Tool, name: &str) -> Result<(PathBuf, bool
     let source = guard::checked(&dir, Path::new("Home"))?;
     let source = guard::directory(&source)?;
     let expected = tree(&source, false)?;
-    ensure!(expected == record.tree, "recovery copy does not match its recorded digest");
+    ensure!(
+        expected == record.tree,
+        "recovery copy does not match its recorded digest"
+    );
     Ok((source, true, expected))
 }
 

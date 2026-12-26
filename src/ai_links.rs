@@ -9,6 +9,7 @@ use std::{
 };
 
 pub mod actions;
+pub mod skills;
 
 const TOOLS: [(&str, &str, &str); 3] = [
     ("codex", ".codex", "Codex"),

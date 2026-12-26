@@ -450,3 +450,24 @@ devdisk-manager ai-home recover codex .codex.backup-20261226 --confirm TOKEN
 候选列表包含手工备份 .工具.backup-*，本程序保留的 .工具.backup-devdisk-*，以及尚未切换完成、仍含 Home 的 .工具.return-devdisk-* / .工具.recover-devdisk-*。列表只检查目录状态，不读取文件正文。恢复时输入完整的候选 name，不能指定任意路径。本程序生成的备份必须与本机记录的工具、入口和数据摘要匹配；旧手工备份没有原始摘要，只能确认本次预览和恢复的内容一致。两者均为历史副本，不保证包含后续在 SSD 上产生的数据。
 
 只允许本机入口缺失或现有绝对链接指向预期 AI/工具/Home 结构时恢复，拒绝普通目录、文件及其他链接。确认后将选定副本完整复制到新的私有恢复目录、校验数据，再保留旧链接并切换本机入口。原备份和 SSD 均不会被删除。连接正常且需要最新数据时优先使用 ai-home return，而非历史恢复。
+
+
+## Skills 版本库
+
+菜单 **25** 或 skills 命令只管理明确选择的、带普通 SKILL.md 的一级 Skill 文件夹。当前支持已有的常见用户目录：Codex 的 ~/.codex/skills、Pi 的 ~/.pi/agent/skills、Claude Code 的 ~/.claude/skills。不会遍历项目、自定义搜索路径、插件或嵌套链接。
+
+~~~sh
+devdisk-manager skills list codex
+devdisk-manager skills list codex --root /Volumes/DevMac/DevDisk
+devdisk-manager skills library /Volumes/DevMac/DevDisk
+devdisk-manager skills export /Volumes/DevMac/DevDisk codex my-skill
+devdisk-manager skills export /Volumes/DevMac/DevDisk codex my-skill --confirm TOKEN
+devdisk-manager skills install /Volumes/DevMac/DevDisk claude-code my-skill REVISION
+devdisk-manager skills install /Volumes/DevMac/DevDisk claude-code my-skill REVISION --confirm TOKEN
+~~~
+
+若工具主目录位于另一个已登记的开发盘，export 和 install 可添加 --home-disk 该盘绝对路径。例如将 DevMac 上 Codex 的 Skill 导出到已登记的 Shared 卷。仅接受已知的主目录链接及安全的目录链，不允许跟随任意软链接。未登记的旧盘仍只能由 ai-links 检查。
+
+SkillLibrary 位于所选已登记盘的根目录；每个 Skill 以安全的文件夹名及完整 SHA-256 摘要保存独立版本。版本包含 Payload 和 manifest.json；manifest 最后写入。版本列表只检查清单，不代表内容校验成功，安装前会重新校验。相同内容可复用原版本；发生内容冲突时停止，不覆盖。安装时使用工具主目录下的独立暂存目录，完成校验后才移入 skills；如果目的名称已经存在，则要求用户人工处理冲突，不会自动合并、覆盖或卸载。
+
+仅支持 ASCII 字母、数字、连字符、下划线和点组成的安全名称，不支持 Windows 保留名称。目录内的链接、特殊文件、受保护的文件名（如 .env、.git、auth.json）会阻止导出或安装。文件名检查不是完整的敏感内容扫描，Skill 可能包含内部指令或可执行脚本；仅使用自己信任的私有盘，先审查文件并关闭工具，预览确认码随内容或目标改变而失效。程序不加载、执行或验证 Skill 在不同运行时中的实际能力；同一个 Skill 未必适合所有工具。当前版本没有自动同步调度、更新替换或卸载功能。
