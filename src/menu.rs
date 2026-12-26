@@ -266,7 +266,7 @@ pub fn run() -> Result<()> {
                     if yes("确认创建 AI 配置快照？[y/N]")? {
                         crate::ai::snapshot(Path::new(&root), true)?;
                     }
-                },
+                }
                 "14" => crate::volumes::run()?,
                 "15" => selected = Some(crate::setup::interactive()?),
                 "12" => {
