@@ -236,6 +236,7 @@ pub fn run() -> Result<()> {
         println!("10 无盘自检         11 管理 SDK 版本    12 查找本机 SDK");
         println!("13 IDE 配置和插件   14 新盘只读检查     15 首次接盘向导");
         println!("16 拔插校验         17 AI 工具盘点       18 AI 配置快照       19 快照列表");
+        println!("20 AI 恢复预览");
         println!(" 0 退出");
         let input = ask("请选择")?;
         if input == "0" {
@@ -263,6 +264,11 @@ pub fn run() -> Result<()> {
                 "19" => {
                     let root = ask("输入已挂载的 DevDisk 根目录")?;
                     crate::ai::list_snapshots(Path::new(&root))?;
+                }
+                "20" => {
+                    let root = ask("输入已挂载的 DevDisk 根目录")?;
+                    let snapshot = ask("输入快照 ID")?;
+                    crate::ai::preview_restore(Path::new(&root), &snapshot)?;
                 }
                 "18" => {
                     let root = ask("输入已挂载的 DevDisk 根目录")?;
