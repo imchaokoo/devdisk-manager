@@ -54,6 +54,8 @@ enum Action {
         left: String,
         right: String,
     },
+    /// Verify and preview restoring an AI configuration snapshot; never writes files
+    AiRestorePreview { root: PathBuf, snapshot: String },
     /// IDE 配置快照、差异、离线回滚和插件管理
     Ide {
         #[command(subcommand)]
@@ -230,6 +232,7 @@ fn main() -> Result<()> {
         Action::AiSnapshot { root, confirm } => ai::snapshot(&root, confirm)?,
         Action::AiSnapshots { root } => ai::list_snapshots(&root)?,
         Action::AiDiff { root, left, right } => ai::diff_snapshots(&root, &left, &right)?,
+        Action::AiRestorePreview { root, snapshot } => ai::preview_restore(&root, &snapshot)?,
         Action::AiScan { json } => {
             if json {
                 output::json(&ai::scan()?)?;
