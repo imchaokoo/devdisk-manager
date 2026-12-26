@@ -14,7 +14,7 @@
 | 持续检测插入 | 双击 Watch.command | 双击 Watch.cmd |
 | 停止检测 | 在监听窗口按 Ctrl+C | 在监听窗口按 Ctrl+C |
 
-首次试用建议选 **10 无盘自检**，或运行 `devdisk-manager self-test`。程序只用临时样例，模拟第一份文件完成后中断，再续传、校验和恢复。成功后自动清理样例。这一步不需要连接 SSD。
+首次试用建议选 **10 无盘自检**，或运行 `devdisk-manager self-test`。程序只用临时样例，模拟第一份文件完成后中断，再续传、校验和恢复。最后用 1 MiB 样例演练路径变化和重新识别，成功后清理样例。输出中的 `process_arch` 显示当前程序实际运行的架构。这一步不需要连接 SSD。
 
 要查看本机占用可选 **9**。想试用独立终端时，先选 **8** 建立模拟盘，再选 **4** 打开终端，输入 `exit` 返回，最后选 **6** 检查占用。模拟盘使用本机磁盘空间，剩余空间紧张时跳过实际复制。
 
@@ -23,6 +23,10 @@
 ## 新盘与 IDE 迁移
 
 刚接上硬盘时，先选 **14 新盘只读检查**。它按卷名列出挂载位置和 DevDisk 标记。若系统分区失败或设备消失，先看[首次分区与挂载检查](docs/usage.md#新盘第一次使用)。不要重复抹盘。
+
+1. 已分好区的硬盘直接选 **15 首次接盘向导**。在 Mac 上分别选择 DevMac 和 Shared，在 Windows 上选已准备好的 NTFS 卷 DevWin。每次只处理选中的卷，确认前显示要保留和新建的目录。
+2. 选 **16 拔插校验**。确认写入 1 MiB 样例，记下盘 ID 和摘要。关闭三个分区上正在使用的应用和文件，使用菜单 6 或系统安全弹出，确认整个设备已移除后再拔线。
+3. 重插或换电脑后，菜单 1 选同一个卷，再选 16。程序只读检查现有样例。核对盘 ID 和摘要后，可以确认移除样例。详见[首次接盘与拔插校验](docs/usage.md#首次接盘与拔插校验)。
 
 菜单 **13 IDE 配置和插件** 可在无盘时扫描 VS Code、IntelliJ IDEA 和 DataGrip。用菜单 1 选择已初始化的 Shared 后，在 13 里备份偏好与插件清单。换电脑后先对比，再逐文件恢复。恢复前关闭目标 IDE，保留输出中的 `undo` 编号，拔盘后也可回滚。Mac 应用本体仍用菜单 3 单独复制。
 
@@ -53,9 +57,9 @@ devdisk-manager run ./simulator --sdk jdk=17 --confirm -- java -version
 
 | 卷 | 初始化方式 | 主要目录 |
 | --- | --- | --- |
-| DevMac | Mac 上菜单 2，指定 `/Volumes/DevMac/DevDisk`，选开发分区 | `DevMac/mac-arm64` 和 `DevMac/mac-x64` |
-| DevWin | Windows 上菜单 2，指定实际盘符下的 `E:\DevDisk`，选开发分区 | `DevWin/windows-x64` |
-| Shared | 任一系统菜单 2，指定该分区的 DevDisk 子目录，选共享分区 | `Shared/Documents`、`Models`、`Transfers` |
+| DevMac | Mac 上菜单 15 选 DevMac | `DevMac/mac-arm64` 和 `DevMac/mac-x64` |
+| DevWin | Windows 上菜单 15 选 NTFS 的 DevWin | `DevWin/windows-x64` |
+| Shared | 任一系统菜单 15 选 Shared | `Shared/Documents`、`Models`、`Transfers` |
 
 不同卷独立标识。共享卷仅作数据交换，不会自动启用开发工具。每个平台拥有独立的 Projects、SDK、Apps、Cache、Imports 和 Templates。GitHub 或 GitLab 保存已推送的项目变更，每个平台使用单独克隆。不会自动推送、合并或转移未提交文件。
 

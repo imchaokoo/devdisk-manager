@@ -57,9 +57,58 @@ diskutil list external
 
 参考 [Apple 分区说明](https://support.apple.com/zh-cn/guide/disk-utility/dskutl14027/mac)、[Apple 宗卷装载说明](https://support.apple.com/zh-cn/guide/disk-utility/dskutl1027/mac) 与 [Windows 磁盘管理](https://support.microsoft.com/zh-cn/windows/experience/storage-filemanagement/disk-management-in-windows)。
 
+## 首次接盘与拔插校验
+
+已按计划分区的 SSD 不需要重新抹掉。在电脑内置盘运行 DevDisk Manager。菜单 10 或 `self-test` 先用临时目录演练中断续传和样例校验，会显示 `process_arch`。M 系列 Mac 的 ARM 原生进程显示 `aarch64`，Intel Mac 和 Windows x64 显示 `x86_64`。无盘自检始终标记 `physical_disk_tested: false`。
+
+### 先预览一个卷
+
+菜单 **15** 读取已挂载的卷，列出路径、设备、容量和文件系统。一次选择一个卷。已经初始化且目录完整时直接选中现有卷，不重新生成标记。未初始化时，确认后才会写入。新建和恢复初始化都不涉及抹盘、修改分区、移动文件或改变盘符。
+
+| 卷名 | 运行向导的电脑 | 要求 | 完成后的目录示例 |
+| --- | --- | --- | --- |
+| DevMac | Mac | 外置、可写、APFS | /Volumes/DevMac/DevDisk/DevMac/mac-arm64 和 mac-x64 |
+| Shared | Mac 或 Windows | 可写、ExFAT | /Volumes/Shared/DevDisk/Shared/Documents |
+| DevWin | Windows | 可写、NTFS | E:\DevDisk\DevWin\windows-x64 |
+
+Mac 只检查 /Volumes 下名称匹配的挂载点。Windows 向导只接受 D 到 Z 的 USB 或 NVMe 卷，排除系统盘、启动盘和只读设备。Windows 也可能列出内置的非系统 NVMe，务必对照磁盘管理核实磁盘编号和容量。出现重名卷、标记异常、文件系统不符或身份信息缺失时，停止并核对设备，避免凭卷名猜测物理盘。
+
+命令行运行第一条只预览。核对 ready 列表中的目标及计划后，将第二条的 TOKEN 替换为该项返回的完整 confirmation。程序再次查询系统，卷标识、路径、文件系统或目录计划变化会使原确认码失效。确认码用于核对选择，不能证明介质可信。
+
+~~~sh
+devdisk-manager setup
+devdisk-manager setup --confirm TOKEN
+~~~
+
+已手工在 DevMac 的 DevDisk 根目录创建过 Apps、SDK、Projects、Tools、AI、Config、Cache、Manifest、Logs 等空目录时可以继续。向导保留这些空目录，按架构另建正式目录。初始化在标记写入前中断时，可以补齐缺失的标准空目录。允许保留普通的 .DS_Store 文件。发现未知路径、个人文件、链接或重解析点时，先检查并独立备份原有内容。共享卷根已有的 Documents、Transfer、Packages、Backup 不会移动或自动纳管。
+
+### 验证重插前后的同一份样例
+
+选择一个已初始化的卷，打开菜单 **16**。确认后程序在该卷的 Manifests 目录下独占创建 `devdisk-probe-v1.bin`，同步写入并读回校验。记下盘 ID 和 SHA-256。没有样例时只读操作显示 absent。第一次读回成功显示 writtenAndVerified。
+
+关闭使用此设备的所有应用和终端，安全弹出整个设备。等系统确认后再拔线。重插后用菜单 1 选择原卷，再选 16。换系统时优先在 Shared 上测试，盘符或挂载路径可以改变。结果为 verified 且盘 ID 和摘要与原记录一致时，说明本次读回与预期相符。只有明确确认才会移除这份样例。若提示未找到样例，先核对卷和盘 ID，避免马上写入新样例。
+
+~~~sh
+ROOT=/Volumes/Shared/DevDisk
+devdisk-manager probe "$ROOT"
+devdisk-manager probe "$ROOT" --write DISK_ID
+~~~
+
+换电脑后按实际路径重新指定 ROOT，先执行只读检查，再按需清理。两次的 DISK_ID 都使用首次输出中的盘 ID。
+
+~~~sh
+devdisk-manager probe "$ROOT"
+devdisk-manager probe "$ROOT" --remove DISK_ID
+~~~
+
+样例路径已占用时不会覆盖。内容不符时不会清理，先保留现场排查。写入和移除都要求该卷没有其他 DevDisk 会话占用。程序无法根据一次读回判断是否真的拔插过。小样本测试无法验证整盘容量、持续写入稳定性或断电恢复能力。
+
 ## 创建和识别
 
+菜单 2 及 `init` 可指定自定义位置。手动模式需要自行核对设备身份与文件系统，建议新盘先使用菜单 15。追加 `--preview` 可只读检查目录计划。
+
 ```sh
+devdisk-manager init /Volumes/DevMac/DevDisk --role mac --preview
 devdisk-manager init /Volumes/DevMac/DevDisk --role mac
 devdisk-manager init /Volumes/Shared/DevDisk --role shared
 devdisk-manager validate /Volumes/DevMac/DevDisk

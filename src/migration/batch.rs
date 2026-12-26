@@ -358,9 +358,14 @@ pub fn self_test() -> Result<()> {
             && fs::read(home.join("知识库/3"))? == b"ghi",
         "source files changed"
     );
+    crate::probe::rehearse(&disk)?;
     temp.close()?;
     output::json(&serde_json::json!({
         "self_test": "passed",
+        "version": env!("CARGO_PKG_VERSION"),
+        "os": std::env::consts::OS,
+        "process_arch": std::env::consts::ARCH,
+        "simulated_reconnect": "verified",
         "simulated_profiles": profiles,
         "reused_files": retry.reused_files,
         "verified_files": 3,

@@ -325,6 +325,8 @@ fn self_test_does_not_use_the_callers_home_or_simulator() {
     fs::write(home.join("simulator"), "unchanged").unwrap();
     let result = ok(home, &["self-test"]);
     assert_eq!(result["self_test"], "passed");
+    assert_eq!(result["process_arch"], std::env::consts::ARCH);
+    assert_eq!(result["simulated_reconnect"], "verified");
     assert_eq!(result["physical_disk_tested"], false);
     assert_eq!(result["reused_files"], 1);
     assert_eq!(result["restored_directories"], 2);

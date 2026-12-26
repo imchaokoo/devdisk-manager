@@ -224,8 +224,10 @@ pub fn run() -> Result<()> {
     let mut selected: Option<Disk> = None;
     loop {
         println!(
-            "\nDevDisk Manager {}  当前目录 {:?}",
+            "\nDevDisk Manager {} · {} · {}  当前目录 {:?}",
             env!("CARGO_PKG_VERSION"),
+            std::env::consts::OS,
+            std::env::consts::ARCH,
             selected.as_ref().map(|d| &d.root)
         );
         println!(" 1 选择已连接的盘    2 手动初始化        3 本机扫描与选择复制");

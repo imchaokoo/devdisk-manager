@@ -118,6 +118,30 @@ pub fn interactive(disk: &Disk) -> Result<()> {
     Ok(())
 }
 
+pub fn rehearse(disk: &Disk) -> Result<()> {
+    ensure!(
+        disk.marker.role == crate::manifest::Role::Simulation,
+        "sample rehearsal needs a simulator"
+    );
+    let id = &disk.marker.disk_id;
+    let written = check(disk, Action::Write(id))?;
+    let moved = disk.root.with_file_name("remounted");
+    guard::absent(&moved)?;
+    fs::rename(&disk.root, &moved)?;
+    let reopened = Disk::open(&moved)?;
+    let result = check(&reopened, Action::Inspect)?;
+    ensure!(
+        result.state == State::Verified && result.sha256 == written.sha256,
+        "sample verification failed"
+    );
+    check(&reopened, Action::Remove(id))?;
+    ensure!(
+        check(&reopened, Action::Inspect)?.state == State::Absent,
+        "sample cleanup failed"
+    );
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
