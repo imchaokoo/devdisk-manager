@@ -36,7 +36,7 @@ enum Action {
     /// 中文操作菜单
     Menu,
     /// 只读盘点 Pi、Codex、Claude Code 的已知配置位置
-    AiScan { #[arg(long)] json: bool },
+    AiScan {\n        #[arg(long)]\n        json: bool,\n    },
     /// IDE 配置快照、差异、离线回滚和插件管理
     Ide {
         #[command(subcommand)]
