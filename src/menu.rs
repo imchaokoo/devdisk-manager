@@ -137,7 +137,10 @@ fn initialize() -> Result<Disk> {
         yes("确认这是正确分区？仅创建文件夹和标记，不格式化。[y/N]")?,
         "已取消"
     );
-    ensure!(Disk::plan_init(&path, role)? == plan, "目录已变化，请重新检查");
+    ensure!(
+        Disk::plan_init(&path, role)? == plan,
+        "目录已变化，请重新检查"
+    );
     Disk::init(&path, role)
 }
 

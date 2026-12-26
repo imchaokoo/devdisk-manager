@@ -137,7 +137,10 @@ pub struct InitPlan {
 // or from an interruption before the final marker write. Never import a tree.
 fn scaffold(root: &Path, role: Role, layout: &[PathBuf]) -> Result<Vec<PathBuf>> {
     let mut preserve = Vec::new();
-    for item in walkdir::WalkDir::new(root).follow_root_links(false).min_depth(1) {
+    for item in walkdir::WalkDir::new(root)
+        .follow_root_links(false)
+        .min_depth(1)
+    {
         let entry = item?;
         let rel = entry.path().strip_prefix(root)?;
         let m = fs::symlink_metadata(entry.path())?;
@@ -178,7 +181,10 @@ impl Disk {
         match fs::symlink_metadata(path) {
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
                 let parent = path.parent().context("missing parent directory")?;
-                ensure!(parent.as_os_str().is_empty() || parent.is_dir(), "parent must already exist");
+                ensure!(
+                    parent.as_os_str().is_empty() || parent.is_dir(),
+                    "parent must already exist"
+                );
                 return Ok(plan);
             }
             Err(error) => return Err(error.into()),
@@ -205,7 +211,10 @@ impl Disk {
         let plan = Self::plan_init(path, role)?;
         if let Some(id) = plan.existing_id {
             let existing = Self::open(path)?;
-            ensure!(existing.marker.disk_id == id && existing.marker.role == role, "drive changed");
+            ensure!(
+                existing.marker.disk_id == id && existing.marker.role == role,
+                "drive changed"
+            );
             return Ok(existing);
         }
         if !path.try_exists()? {
@@ -220,7 +229,10 @@ impl Disk {
             && root.file_name().is_some_and(|s| s == "DevDisk")
         {
             let ready = Self::plan_init(&root, role)?;
-            ensure!(ready.existing_id.is_none() && ready.create.is_empty(), "目录已变化，已停止写入标记");
+            ensure!(
+                ready.existing_id.is_none() && ready.create.is_empty(),
+                "目录已变化，已停止写入标记"
+            );
         }
         let marker = Marker {
             schema_version: 1,

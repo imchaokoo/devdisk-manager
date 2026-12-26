@@ -561,7 +561,9 @@ fn a_sample_survives_a_changed_mount_point_and_requires_a_matching_id() {
     let id = disk["marker"]["diskId"].as_str().unwrap();
     let state = ok(home, &["probe", "DevDisk"]);
     assert_eq!(state["state"], "absent");
-    assert!(!invoke(home, &["probe", "DevDisk", "--write", "wrong"]).status.success());
+    assert!(!invoke(home, &["probe", "DevDisk", "--write", "wrong"])
+        .status
+        .success());
     assert!(!Path::new(state["file"].as_str().unwrap()).exists());
     let write = ["probe", "DevDisk", "--write", id];
     let created = ok(home, &write);
@@ -583,7 +585,11 @@ fn a_sample_survives_a_changed_mount_point_and_requires_a_matching_id() {
     assert!(!invoke(home, &remove).status.success());
     assert_eq!(fs::read(path).unwrap(), damaged);
     fs::write(path, &original).unwrap();
-    assert!(!invoke(home, &["probe", "reconnected", "--remove", "wrong"]).status.success());
+    assert!(
+        !invoke(home, &["probe", "reconnected", "--remove", "wrong"])
+            .status
+            .success()
+    );
     assert_eq!(ok(home, &remove)["state"], "removed");
     assert!(!path.exists());
     assert_eq!(ok(home, &verify)["state"], "absent");

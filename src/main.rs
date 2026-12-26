@@ -263,14 +263,22 @@ fn main() -> Result<()> {
             }
             output::storage(&report);
         }
-        Action::Init { root, role, preview } => {
+        Action::Init {
+            root,
+            role,
+            preview,
+        } => {
             if preview {
                 output::json(&Disk::plan_init(&root, role)?)?;
             } else {
                 output::json(&Disk::init(&root, role)?)?;
             }
         }
-        Action::Probe { root, write, remove } => {
+        Action::Probe {
+            root,
+            write,
+            remove,
+        } => {
             let action = if let Some(id) = write.as_deref() {
                 probe::Action::Write(id)
             } else if let Some(id) = remove.as_deref() {
