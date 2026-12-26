@@ -473,7 +473,6 @@ mod tests {
     }
 }
 
-
 #[derive(Debug, Deserialize)]
 struct SnapshotManifestView {
     snapshot_id: String,
@@ -506,7 +505,10 @@ pub fn list_snapshots(root: &Path) -> Result<()> {
         }
         Err(error) => return Err(error.into()),
     };
-    ensure!(!crate::guard::linked(&meta) && meta.is_dir(), "snapshot directory is not a real directory");
+    ensure!(
+        !crate::guard::linked(&meta) && meta.is_dir(),
+        "snapshot directory is not a real directory"
+    );
     let mut snapshots = Vec::new();
     for item in fs::read_dir(&base)? {
         let item = item?;
@@ -532,21 +534,25 @@ pub fn list_snapshots(root: &Path) -> Result<()> {
         return Ok(());
     }
     for snapshot in snapshots {
-        println!("{}  {}  {}", snapshot.snapshot_id, snapshot.platform, snapshot.created_unix_ms);
+        println!(
+            "{}  {}  {}",
+            snapshot.snapshot_id, snapshot.platform, snapshot.created_unix_ms
+        );
         for file in snapshot.files {
             println!(
                 "  {}/{}  {:<28} {} bytes  {}",
                 file.tool,
                 file.kind,
                 file.status,
-                file.bytes.map(|n| n.to_string()).unwrap_or_else(|| "-".into()),
+                file.bytes
+                    .map(|n| n.to_string())
+                    .unwrap_or_else(|| "-".into()),
                 file.sha256.as_deref().unwrap_or("-")
             );
         }
     }
     Ok(())
 }
-
 
 fn snapshot_base(root: &Path) -> Result<PathBuf> {
     let disk = crate::manifest::Disk::open(root)?;
@@ -587,8 +593,14 @@ pub fn diff_snapshots(root: &Path, left_id: &str, right_id: &str) -> Result<()> 
     }
     println!("{}  ->  {}", left.snapshot_id, right.snapshot_id);
     for key in keys {
-        let a = left.files.iter().find(|f| format!("{}/{}", f.tool, f.kind) == key);
-        let b = right.files.iter().find(|f| format!("{}/{}", f.tool, f.kind) == key);
+        let a = left
+            .files
+            .iter()
+            .find(|f| format!("{}/{}", f.tool, f.kind) == key);
+        let b = right
+            .files
+            .iter()
+            .find(|f| format!("{}/{}", f.tool, f.kind) == key);
         let status = match (a, b) {
             (None, Some(_)) => "新增",
             (Some(_), None) => "移除",
@@ -598,8 +610,12 @@ pub fn diff_snapshots(root: &Path, left_id: &str, right_id: &str) -> Result<()> 
         };
         let sizes = format!(
             "{} -> {} bytes",
-            a.and_then(|f| f.bytes).map(|n| n.to_string()).unwrap_or_else(|| "-".into()),
-            b.and_then(|f| f.bytes).map(|n| n.to_string()).unwrap_or_else(|| "-".into())
+            a.and_then(|f| f.bytes)
+                .map(|n| n.to_string())
+                .unwrap_or_else(|| "-".into()),
+            b.and_then(|f| f.bytes)
+                .map(|n| n.to_string())
+                .unwrap_or_else(|| "-".into())
         );
         println!("{status:<8} {key:<32} {sizes}");
     }
