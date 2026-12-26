@@ -10,7 +10,7 @@ use std::{
 };
 
 #[derive(Debug, Serialize)]
-struct Entry {
+pub struct Entry {
     tool: &'static str,
     installed: bool,
     config_files: Vec<FileEntry>,
