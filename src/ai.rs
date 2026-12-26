@@ -409,6 +409,13 @@ mod tests {
     use std::time::{SystemTime, UNIX_EPOCH};
 
     #[test]
+    fn credential_markers_cause_whole_file_to_be_skipped() {
+        assert!(contains_sensitive_marker(br#"{"api_key":"example"}"#));
+        assert!(contains_sensitive_marker(b"authorization: Bearer example"));
+        assert!(!contains_sensitive_marker(br#"{\"model\":\"example-model\"}"#));
+    }
+
+    #[test]
     fn inventory_reports_missing_paths_without_creating_them() {
         let root = std::env::temp_dir().join(format!(
             "devdisk-ai-scan-{}",
