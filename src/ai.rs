@@ -328,7 +328,10 @@ pub fn snapshot(root: &Path, confirm: bool) -> Result<()> {
                     tool,
                     kind,
                     source,
-                    stored_as: format!("files/{tool}/{kind}"),
+                    stored_as: format!(
+                        "files/{tool}/{}",
+                        relative_path.file_name().unwrap_or_default().to_string_lossy()
+                    ),
                     status: "unreadable_or_oversized",
                     bytes: None,
                     sha256: None,
