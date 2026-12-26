@@ -312,7 +312,10 @@ pub fn snapshot(root: &Path, confirm: bool) -> Result<()> {
                     source: home.join(relative_path),
                     stored_as: format!(
                         "files/{tool}/{}",
-                        relative_path.file_name().unwrap_or_default().to_string_lossy()
+                        relative_path
+                            .file_name()
+                            .unwrap_or_default()
+                            .to_string_lossy()
                     ),
                     status: "unsafe_path",
                     bytes: None,
@@ -330,7 +333,10 @@ pub fn snapshot(root: &Path, confirm: bool) -> Result<()> {
                     source,
                     stored_as: format!(
                         "files/{tool}/{}",
-                        relative_path.file_name().unwrap_or_default().to_string_lossy()
+                        relative_path
+                            .file_name()
+                            .unwrap_or_default()
+                            .to_string_lossy()
                     ),
                     status: "unreadable_or_oversized",
                     bytes: None,
@@ -345,12 +351,12 @@ pub fn snapshot(root: &Path, confirm: bool) -> Result<()> {
                 kind,
                 source,
                 stored_as: format!(
-                "files/{tool}/{}",
-                relative_path
-                    .file_name()
-                    .unwrap_or_default()
-                    .to_string_lossy()
-            ),
+                    "files/{tool}/{}",
+                    relative_path
+                        .file_name()
+                        .unwrap_or_default()
+                        .to_string_lossy()
+                ),
                 status: "skipped_sensitive_marker",
                 bytes: Some(bytes.len() as u64),
                 sha256: None,
@@ -364,7 +370,10 @@ pub fn snapshot(root: &Path, confirm: bool) -> Result<()> {
             source,
             stored_as: format!(
                     "files/{tool}/{}",
-                    relative_path.file_name().unwrap_or_default().to_string_lossy()
+                    relative_path
+                            .file_name()
+                            .unwrap_or_default()
+                            .to_string_lossy()
                 ),
             status: "included",
             bytes: Some(bytes.len() as u64),
