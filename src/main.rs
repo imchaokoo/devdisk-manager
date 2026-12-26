@@ -1,3 +1,4 @@
+mod ai;
 mod apps;
 mod config;
 mod device;
@@ -34,6 +35,8 @@ struct Cli {
 enum Action {
     /// 中文操作菜单
     Menu,
+    /// 只读盘点 Pi、Codex、Claude Code 的已知配置位置
+    AiScan { #[arg(long)] json: bool },
     /// IDE 配置快照、差异、离线回滚和插件管理
     Ide {
         #[command(subcommand)]
@@ -207,6 +210,19 @@ fn main() -> Result<()> {
         .action
         .unwrap_or(Action::Doctor { json: false })
     {
+        Action::AiScan { json } => {
+            let inventory = ai::scan()?;
+            if json { return output::json(&inventory); }
+            for item in inventory {
+                println!("{}: {}", item.tool, if item.installed { "发现配置或资产" } else { "未发现" });
+                for file in item.config_files {
+                    println!("  文件 [{:>15}] {}", file.status, file.path.display());
+                }
+                for dir in item.asset_directories {
+                    println!("  目录 [{:>15}] {} ({})", dir.status, dir.path.display(), dir.entries.map_or_else(|| "-".into(), |n| n.to_string()));
+                }
+            }
+        }
         Action::Ide { action } => ide::run(action)?,
         Action::Config { action } => config::run(action)?,
         Action::Eject { root, confirm } => eject::request(&Disk::open(&root)?, confirm.as_deref())?,
