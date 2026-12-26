@@ -178,6 +178,30 @@ pub fn scan() -> Result<Vec<Entry>> {
     Ok(entries)
 }
 
+/// Print a concise human-readable inventory without exposing configuration contents.
+pub fn display() -> Result<()> {
+    for tool in scan()? {
+        println!(
+            "{}  {}",
+            tool.tool,
+            if tool.installed { "已发现" } else { "未发现" }
+        );
+        for file in tool.config_files {
+            println!("  文件/{:<12} {:<16} {}", file.kind, file.status, file.path.display());
+        }
+        for dir in tool.asset_directories {
+            println!(
+                "  目录/{:<12} {:<16} {}{}",
+                dir.kind,
+                dir.status,
+                dir.path.display(),
+                dir.entries.map(|n| format!("（{n} 项）")).unwrap_or_default()
+            );
+        }
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
