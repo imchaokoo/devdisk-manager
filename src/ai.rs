@@ -344,7 +344,10 @@ pub fn snapshot(root: &Path, confirm: bool) -> Result<()> {
                 tool,
                 kind,
                 source,
-                stored_as: format!("files/{tool}/{kind}"),
+                stored_as: format!(
+                    "files/{tool}/{}",
+                    relative_path.file_name().unwrap_or_default().to_string_lossy()
+                ),
                 status: "skipped_sensitive_marker",
                 bytes: Some(bytes.len() as u64),
                 sha256: None,
@@ -356,7 +359,10 @@ pub fn snapshot(root: &Path, confirm: bool) -> Result<()> {
             tool,
             kind,
             source,
-            stored_as: format!("files/{tool}/{kind}"),
+            stored_as: format!(
+                    "files/{tool}/{}",
+                    relative_path.file_name().unwrap_or_default().to_string_lossy()
+                ),
             status: "included",
             bytes: Some(bytes.len() as u64),
             sha256: Some(digest),
