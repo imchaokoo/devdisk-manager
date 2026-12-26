@@ -1,6 +1,6 @@
 //! Read-only inventory of AI coding tools and their known configuration locations.
 //! This module never parses secrets, launches tools, or follows symlinks.
-use anyhow::{bail, ensure, Context, Result};
+use anyhow::{bail, ensure, Result};
 use sha2::{Digest, Sha256};
 use serde::Serialize;
 use std::{
@@ -212,7 +212,7 @@ pub fn display() -> Result<()> {
     Ok(())
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, Clone)]
 struct SnapshotFile {
     tool: &'static str,
     kind: &'static str,
@@ -368,8 +368,6 @@ pub fn snapshot(root: &Path, confirm: bool) -> Result<()> {
         return Ok(());
     }
 
-    let imports = profile.join("Imports");
-    let base_rel = Path::new("Imports").join("ai-snapshots");
     let _ = crate::guard::checked(&profile, Path::new("Imports"))?;
     match fs::symlink_metadata(&base) {
         Ok(meta) => ensure!(
@@ -402,7 +400,6 @@ pub fn snapshot(root: &Path, confirm: bool) -> Result<()> {
         &serde_json::to_vec_pretty(&manifest)?,
     )?;
     println!("快照已创建：{}", destination.display());
-    let _ = (imports, base_rel);
     Ok(())
 }
 
