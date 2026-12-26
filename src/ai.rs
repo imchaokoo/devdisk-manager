@@ -369,12 +369,12 @@ pub fn snapshot(root: &Path, confirm: bool) -> Result<()> {
             kind,
             source,
             stored_as: format!(
-                    "files/{tool}/{}",
-                    relative_path
-                            .file_name()
-                            .unwrap_or_default()
-                            .to_string_lossy()
-                ),
+                "files/{tool}/{}",
+                relative_path
+                    .file_name()
+                    .unwrap_or_default()
+                    .to_string_lossy()
+            ),
             status: "included",
             bytes: Some(bytes.len() as u64),
             sha256: Some(digest),
