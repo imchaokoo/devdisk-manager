@@ -298,7 +298,8 @@ pub fn run() -> Result<()> {
                     }
                     let (tool, kind) = choices[select(choices.len())?];
                     crate::ai::restore_selected(&root, &snapshot, tool, kind, false)?;
-                    if yes("已检查可信快照内容并关闭目标工具，确认恢复单文件？[y/N]")? {
+                    if yes("已检查可信快照内容并关闭目标工具，确认恢复单文件？[y/N]")?
+                    {
                         crate::ai::restore_selected(&root, &snapshot, tool, kind, true)?;
                     }
                 }
