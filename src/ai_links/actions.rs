@@ -3,7 +3,7 @@ use super::{candidates, matches_candidate, profile, RootInfo, TOOLS};
 use crate::{guard, manifest, output, storage_scan};
 use anyhow::{bail, ensure, Context, Result};
 use clap::{Subcommand, ValueEnum};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::{
     fs, io,
@@ -55,9 +55,18 @@ pub enum Action {
         #[arg(long)]
         confirm: Option<String>,
     },
+    /// List local candidates for offline recovery without reading private data
+    RecoveryList { tool: Tool },
+    /// Restore a selected historical local copy without requiring an SSD
+    Recover {
+        tool: Tool,
+        backup: String,
+        #[arg(long)]
+        confirm: Option<String>,
+    },
 }
 
-#[derive(Debug, Serialize, PartialEq, Eq)]
+#[derive(Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 struct Tree {
     files: u64,
@@ -548,13 +557,221 @@ fn return_home(
     }))
 }
 
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct RecoveryCandidate {
+    name: String,
+    path: PathBuf,
+    kind: &'static str,
+    status: &'static str,
+}
+
+#[derive(Deserialize)]
+struct RecoveryRecord {
+    operation: String,
+    tool: String,
+    local: PathBuf,
+    tree: Tree,
+}
+
+fn recovery_kind(local: &str, name: &str) -> Result<&'static str> {
+    ensure!(
+        name.len() <= 200
+            && !name.is_empty()
+            && name
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || b"-_.+".contains(&byte)),
+        "invalid backup name"
+    );
+    for (suffix, kind) in [
+        (".backup-devdisk-", "managed_backup"),
+        (".return-devdisk-", "interrupted_return"),
+        (".recover-devdisk-", "interrupted_recovery"),
+        (".backup-", "legacy_backup"),
+    ] {
+        let prefix = format!("{local}{suffix}");
+        if name.starts_with(&prefix) && name.len() > prefix.len() {
+            return Ok(kind);
+        }
+    }
+    bail!("backup name does not belong to selected tool")
+}
+
+fn local_recovery_list(home: &Path, tool: Tool) -> Result<Vec<RecoveryCandidate>> {
+    let (_, local_name, _) = tool.names();
+    let mut items = Vec::new();
+    for entry in fs::read_dir(home)? {
+        let entry = entry?;
+        let name = entry.file_name();
+        let Some(name) = name.to_str() else {
+            continue;
+        };
+        let Ok(kind) = recovery_kind(local_name, name) else {
+            continue;
+        };
+        let path = entry.path();
+        let status = match fs::symlink_metadata(&path) {
+            Ok(meta) if guard::linked(&meta) => "blocked_link",
+            Ok(meta) if !meta.is_dir() => "not_directory",
+            Ok(_) if kind == "legacy_backup" => "unverified_candidate",
+            Ok(_) => match fs::symlink_metadata(path.join("Home")) {
+                Ok(meta) if guard::linked(&meta) || !meta.is_dir() => "blocked_payload",
+                Ok(_) => "candidate_needs_verification",
+                Err(error) if error.kind() == io::ErrorKind::NotFound => "no_payload",
+                Err(_) => "unreadable",
+            },
+            Err(_) => "unreadable",
+        };
+        items.push(RecoveryCandidate {
+            name: name.to_owned(),
+            path,
+            kind,
+            status,
+        });
+    }
+    items.sort_by(|a, b| a.name.cmp(&b.name));
+    Ok(items)
+}
+
+fn recovery_source(home: &Path, tool: Tool, name: &str) -> Result<(PathBuf, bool, Tree)> {
+    let (tool_name, local_name, _) = tool.names();
+    let kind = recovery_kind(local_name, name)?;
+    let dir = guard::checked(home, Path::new(name))?;
+    let dir = guard::directory(&dir)?;
+    if kind == "legacy_backup" {
+        let expected = tree(&dir, false)?;
+        return Ok((dir, false, expected));
+    }
+    // Recorded paths are never used as source or destination paths.
+    let record: RecoveryRecord =
+        serde_json::from_slice(&guard::small_file(&dir.join("plan.json"), 64 * 1024)?)?;
+    ensure!(
+        record.tool == tool_name
+            && super::same_absolute_path(&record.local, &home.join(local_name))
+            && match kind {
+                "managed_backup" => record.operation == "migrate",
+                "interrupted_return" => record.operation == "return",
+                _ => matches!(
+                    record.operation.as_str(),
+                    "recover_verified" | "recover_legacy"
+                ),
+            },
+        "recovery record does not match the selected home"
+    );
+    let source = guard::checked(&dir, Path::new("Home"))?;
+    let source = guard::directory(&source)?;
+    let expected = tree(&source, false)?;
+    ensure!(expected == record.tree, "recovery copy does not match its recorded digest");
+    Ok((source, true, expected))
+}
+
+fn recoverable_link(local: &Path, folder: &str) -> Result<Option<PathBuf>> {
+    match fs::symlink_metadata(local) {
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(error.into()),
+        Ok(meta) => {
+            ensure!(
+                guard::linked(&meta),
+                "local home exists; never overwrite a normal directory or file"
+            );
+            let prior = fs::read_link(local)?;
+            ensure!(
+                prior.is_absolute()
+                    && prior.ends_with(Path::new("AI").join(folder).join("Home"))
+                    && !prior
+                        .components()
+                        .any(|part| matches!(part, std::path::Component::ParentDir)),
+                "existing link is not a recognized AI home; inspect it manually"
+            );
+            Ok(Some(prior))
+        }
+    }
+}
+
+fn recover(home: &Path, tool: Tool, backup: &str, confirm: Option<&str>) -> Result<()> {
+    let (tool_name, local_name, folder) = tool.names();
+    let local = home.join(local_name);
+    let prior = recoverable_link(&local, folder)?;
+    let (source, recorded, expected) = recovery_source(home, tool, backup)?;
+    require_space(home, &expected)?;
+    let plan = Plan {
+        operation: if recorded {
+            "recover_verified"
+        } else {
+            "recover_legacy"
+        },
+        tool: tool_name,
+        disk_id: "offline".to_owned(),
+        local: local.clone(),
+        source: source.clone(),
+        destination: local.clone(),
+        prior_link: prior.clone(),
+        reuse_verified_copy: false,
+        tree: expected,
+    };
+    eprintln!("历史副本恢复：可能缺少迁移后新增的会话和配置；不会删除 SSD 数据。");
+    if !show(&plan, confirm)? {
+        return Ok(());
+    }
+    let _local_lock = lock_local(home)?;
+    let recovery = reserve(home, local_name, "recover", &plan)?;
+    let staged = recovery.join("Home");
+    copy_verified(&source, &staged, &plan.tree)?;
+    ensure!(
+        recoverable_link(&local, folder)? == prior && tree(&source, false)? == plan.tree,
+        "local entry or backup changed; no switch performed"
+    );
+    let previous = recovery.join("PreviousLink");
+    if prior.is_some() {
+        guard::absent(&previous)?;
+        fs::rename(&local, &previous)?;
+    }
+    let switched = (|| -> Result<()> {
+        guard::absent(&local)?;
+        fs::rename(&staged, &local)?;
+        Ok(())
+    })();
+    if let Err(error) = switched {
+        if prior.is_some() && guard::absent(&local).is_ok() {
+            let _ = fs::rename(&previous, &local);
+        }
+        bail!(
+            "offline switch failed: {error:#}; inspect {}",
+            recovery.display()
+        );
+    }
+    ensure!(
+        tree(&local, false)? == plan.tree,
+        "recovered local copy failed verification; backup retained"
+    );
+    output::json(&serde_json::json!({
+        "status": "recovered_historical_copy",
+        "backupRetained": source,
+        "previousLink": prior.as_ref().map(|_| previous),
+        "local": local,
+        "warning": "This is a historical copy, not necessarily the latest SSD data"
+    }))
+}
+
 pub fn run(action: Action) -> Result<()> {
     let home = storage_scan::home()?;
+    match &action {
+        Action::RecoveryList { tool } => {
+            return output::json(&local_recovery_list(&home, *tool)?);
+        }
+        Action::Recover {
+            tool,
+            backup,
+            confirm,
+        } => return recover(&home, *tool, backup, confirm.as_deref()),
+        _ => {}
+    }
     let profile = profile(None)?;
     let (root, confirm) = match &action {
         Action::Migrate { root, confirm, .. }
         | Action::Attach { root, confirm, .. }
         | Action::Return { root, confirm, .. } => (root, confirm),
+        _ => unreachable!("offline actions were handled above"),
     };
     ensure!(
         root.is_absolute()
@@ -581,6 +798,7 @@ pub fn run(action: Action) -> Result<()> {
             tool,
             confirm,
         } => return_home(&home, &disk, &root, profile, tool, confirm.as_deref()),
+        _ => unreachable!("offline actions were handled above"),
     }
 }
 
@@ -589,10 +807,31 @@ pub fn menu() -> Result<()> {
     println!(
         "1 迁到 SSD（保留原件）  2 连接已有 SSD 数据（仅本机入口缺失）  3 迁回本机（保留 SSD）"
     );
-    let operation = select(3)?;
-    let root = PathBuf::from(ask("输入已登记的 DevDisk 绝对根目录")?);
+    println!("4 查看本机恢复候选  5 离线恢复历史备份（保留原件）");
+    let operation = select(5)?;
     println!("1 Codex  2 Pi  3 Claude Code");
     let tool = [Tool::Codex, Tool::Pi, Tool::ClaudeCode][select(3)?];
+    if operation == 3 {
+        return run(Action::RecoveryList { tool });
+    }
+    if operation == 4 {
+        run(Action::RecoveryList { tool })?;
+        let backup = ask("输入候选目录的完整 name（非路径）")?;
+        let action = |confirm| Action::Recover {
+            tool,
+            backup: backup.clone(),
+            confirm,
+        };
+        run(action(None))?;
+        if yes("已停止 AI 工具，接受历史数据可能落后于 SSD？[y/N]")? {
+            let token = ask("输入 confirmation（回车取消）")?;
+            if !token.is_empty() {
+                run(action(Some(token)))?;
+            }
+        }
+        return Ok(());
+    }
+    let root = PathBuf::from(ask("输入已登记的 DevDisk 绝对根目录")?);
     let legacy = operation == 1 && yes("使用旧 Mac AI/工具/Home 目录？[y/N]")?;
     let action = |confirm| match operation {
         0 => Action::Migrate {
@@ -744,6 +983,76 @@ mod tests {
         assert_eq!(fs::read(local.join("config.toml")).unwrap(), b"after");
         assert_eq!(fs::read(target.join("config.toml")).unwrap(), b"after");
         assert!(!guard::linked(&fs::symlink_metadata(&local).unwrap()));
+    }
+
+    #[test]
+    fn offline_legacy_recovery_keeps_copy_and_disconnected_link() {
+        let tmp = tempfile::tempdir().unwrap();
+        let home = guard::directory(tmp.path()).unwrap();
+        let backup = ".codex.backup-20261226";
+        let source = home.join(backup);
+        let local = home.join(".codex");
+        fs::create_dir(&source).unwrap();
+        fs::write(source.join("config.toml"), b"historical").unwrap();
+        let disk = home.join("disconnected/AI/Codex/Home");
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(&disk, &local).unwrap();
+        #[cfg(windows)]
+        std::os::windows::fs::symlink_dir(crate::session::exported(&disk), &local).unwrap();
+        let prior = recoverable_link(&local, "Codex").unwrap();
+        let plan = Plan {
+            operation: "recover_legacy",
+            tool: "codex",
+            disk_id: "offline".to_owned(),
+            local: local.clone(),
+            source: source.clone(),
+            destination: local.clone(),
+            prior_link: prior,
+            reuse_verified_copy: false,
+            tree: tree(&source, false).unwrap(),
+        };
+        assert_eq!(local_recovery_list(&home, Tool::Codex).unwrap().len(), 1);
+        recover(&home, Tool::Codex, backup, None).unwrap();
+        assert!(recoverable_link(&local, "Codex").unwrap().is_some());
+        recover(
+            &home,
+            Tool::Codex,
+            backup,
+            Some(&confirmation(&plan).unwrap()),
+        )
+        .unwrap();
+        assert_eq!(fs::read(local.join("config.toml")).unwrap(), b"historical");
+        assert_eq!(fs::read(source.join("config.toml")).unwrap(), b"historical");
+        assert!(recover(&home, Tool::Codex, backup, None).is_err());
+    }
+
+    #[test]
+    fn managed_recovery_checks_digest_and_refuses_traversal() {
+        let tmp = tempfile::tempdir().unwrap();
+        let home = guard::directory(tmp.path()).unwrap();
+        let local = home.join(".codex");
+        let backup = ".codex.backup-devdisk-test";
+        let dir = home.join(backup);
+        let source = dir.join("Home");
+        fs::create_dir_all(&source).unwrap();
+        fs::write(source.join("config"), b"before").unwrap();
+        let plan = Plan {
+            operation: "migrate",
+            tool: "codex",
+            disk_id: "fake-test-id".to_owned(),
+            local: local.clone(),
+            source: local,
+            destination: home.join("disk"),
+            prior_link: None,
+            reuse_verified_copy: false,
+            tree: tree(&source, false).unwrap(),
+        };
+        fs::write(dir.join("plan.json"), serde_json::to_vec(&plan).unwrap()).unwrap();
+        assert!(recovery_source(&home, Tool::Codex, backup).unwrap().1);
+        fs::write(source.join("config"), b"changed").unwrap();
+        assert!(recovery_source(&home, Tool::Codex, backup).is_err());
+        assert!(recovery_source(&home, Tool::Codex, "../bad").is_err());
+        assert!(recovery_source(&home, Tool::Pi, backup).is_err());
     }
 
     #[test]
