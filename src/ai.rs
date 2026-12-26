@@ -1,7 +1,7 @@
 //! Read-only inventory of AI coding tools and their known configuration locations.
 //! This module never parses secrets, launches tools, or follows symlinks.
 use anyhow::{bail, ensure, Context, Result};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::{
     env, fs,
@@ -310,7 +310,10 @@ pub fn snapshot(root: &Path, confirm: bool) -> Result<()> {
                     tool,
                     kind,
                     source: home.join(relative_path),
-                    stored_as: format!("files/{tool}/{kind}"),
+                    stored_as: format!(
+                        "files/{tool}/{}",
+                        relative_path.file_name().unwrap_or_default().to_string_lossy()
+                    ),
                     status: "unsafe_path",
                     bytes: None,
                     sha256: None,
@@ -465,4 +468,78 @@ mod tests {
         assert_eq!(file.status, "symlink_skipped");
         let _ = fs::remove_dir_all(root);
     }
+}
+
+
+#[derive(Debug, Deserialize)]
+struct SnapshotManifestView {
+    snapshot_id: String,
+    platform: String,
+    created_unix_ms: u128,
+    files: Vec<SnapshotFileView>,
+}
+
+#[derive(Debug, Deserialize)]
+struct SnapshotFileView {
+    tool: String,
+    kind: String,
+    status: String,
+    bytes: Option<u64>,
+    sha256: Option<String>,
+}
+
+/// List snapshot manifests without following links or reading config payloads.
+pub fn list_snapshots(root: &Path) -> Result<()> {
+    let disk = crate::manifest::Disk::open(root)?;
+    let profile_name = host_profile()?;
+    let profile = disk.profile(profile_name)?;
+    let imports = crate::guard::checked(&profile, Path::new("Imports"))?;
+    let base = imports.join("ai-snapshots");
+    let meta = match fs::symlink_metadata(&base) {
+        Ok(meta) => meta,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            println!("尚无 AI 配置快照。");
+            return Ok(());
+        }
+        Err(error) => return Err(error.into()),
+    };
+    ensure!(!crate::guard::linked(&meta) && meta.is_dir(), "snapshot directory is not a real directory");
+    let mut snapshots = Vec::new();
+    for item in fs::read_dir(&base)? {
+        let item = item?;
+        let path = item.path();
+        let meta = fs::symlink_metadata(&path)?;
+        if crate::guard::linked(&meta) || !meta.is_dir() {
+            continue;
+        }
+        let manifest_path = path.join("manifest.json");
+        let manifest_bytes = match crate::guard::small_file(&manifest_path, 2 * 1024 * 1024) {
+            Ok(bytes) => bytes,
+            Err(_) => continue,
+        };
+        let manifest: SnapshotManifestView = match serde_json::from_slice(&manifest_bytes) {
+            Ok(manifest) => manifest,
+            Err(_) => continue,
+        };
+        snapshots.push(manifest);
+    }
+    snapshots.sort_by_key(|item| item.created_unix_ms);
+    if snapshots.is_empty() {
+        println!("尚无有效 AI 配置快照。");
+        return Ok(());
+    }
+    for snapshot in snapshots {
+        println!("{}  {}  {}", snapshot.snapshot_id, snapshot.platform, snapshot.created_unix_ms);
+        for file in snapshot.files {
+            println!(
+                "  {}/{}  {:<28} {} bytes  {}",
+                file.tool,
+                file.kind,
+                file.status,
+                file.bytes.map(|n| n.to_string()).unwrap_or_else(|| "-".into()),
+                file.sha256.as_deref().unwrap_or("-")
+            );
+        }
+    }
+    Ok(())
 }
