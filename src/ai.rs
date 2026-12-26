@@ -1,10 +1,12 @@
 //! Read-only inventory of AI coding tools and their known configuration locations.
 //! This module never parses secrets, launches tools, or follows symlinks.
-use anyhow::Result;
+use anyhow::{bail, ensure, Context, Result};
+use sha2::{Digest, Sha256};
 use serde::Serialize;
 use std::{
     env, fs,
     path::{Path, PathBuf},
+    time::{SystemTime, UNIX_EPOCH},
 };
 
 #[derive(Debug, Serialize)]
@@ -207,6 +209,200 @@ pub fn display() -> Result<()> {
             );
         }
     }
+    Ok(())
+}
+
+#[derive(Debug, Serialize)]
+struct SnapshotFile {
+    tool: &'static str,
+    kind: &'static str,
+    source: PathBuf,
+    stored_as: String,
+    status: &'static str,
+    bytes: Option<u64>,
+    sha256: Option<String>,
+}
+
+#[derive(Debug, Serialize)]
+struct SnapshotManifest {
+    schema_version: u32,
+    snapshot_id: String,
+    platform: String,
+    created_unix_ms: u128,
+    files: Vec<SnapshotFile>,
+}
+
+/// Conservatively reject a whole config file when credential-like markers occur.
+/// This is intentionally a deny-list safety net, not a guarantee of secret detection.
+fn contains_sensitive_marker(bytes: &[u8]) -> bool {
+    let text = String::from_utf8_lossy(bytes).to_ascii_lowercase();
+    [
+        "api_key",
+        "apikey",
+        "access_token",
+        "refresh_token",
+        "client_secret",
+        "password",
+        "authorization",
+        "private_key",
+        "bearer ",
+        "sk-",
+    ]
+    .iter()
+    .any(|marker| text.contains(marker))
+}
+
+fn host_profile() -> Result<&'static str> {
+    match (std::env::consts::OS, std::env::consts::ARCH) {
+        ("macos", "aarch64") => Ok("mac-arm64"),
+        ("macos", "x86_64") => Ok("mac-x64"),
+        ("windows", "x86_64") => Ok("windows-x64"),
+        _ => bail!("AI snapshots currently support macOS arm64/x64 and Windows x64 hosts"),
+    }
+}
+
+/// Preview by default. A confirmed snapshot copies only known config files that pass
+/// conservative credential-marker checks. Skills and executable assets are not copied.
+pub fn snapshot(root: &Path, confirm: bool) -> Result<()> {
+    let disk = crate::manifest::Disk::open(root)?;
+    let profile_name = host_profile()?;
+    let profile = disk.profile(profile_name)?;
+    let home = home()?;
+
+    let candidates = [
+        ("pi", "settings", ".pi/agent/settings.json"),
+        ("pi", "mcp_config", ".pi/agent/mcp.json"),
+        ("codex", "config", ".codex/config.toml"),
+        ("claude_code", "settings", ".claude/settings.json"),
+        ("claude_code", "mcp_config", ".claude/mcp.json"),
+    ];
+
+    let mut payloads: Vec<(SnapshotFile, Vec<u8>)> = Vec::new();
+    let mut report = Vec::new();
+    for (tool, kind, relative) in candidates {
+        let relative_path = Path::new(relative);
+        let source = match crate::guard::checked(&home, relative_path) {
+            Ok(path) => path,
+            Err(error) if !home.join(relative_path).exists() => {
+                report.push(SnapshotFile {
+                    tool,
+                    kind,
+                    source: home.join(relative_path),
+                    stored_as: format!("files/{tool}/{kind}"),
+                    status: "missing",
+                    bytes: None,
+                    sha256: None,
+                });
+                continue;
+            }
+            Err(_) => {
+                report.push(SnapshotFile {
+                    tool,
+                    kind,
+                    source: home.join(relative_path),
+                    stored_as: format!("files/{tool}/{kind}"),
+                    status: "unsafe_path",
+                    bytes: None,
+                    sha256: None,
+                });
+                continue;
+            }
+        };
+        let bytes = match crate::guard::small_file(&source, 1024 * 1024) {
+            Ok(bytes) => bytes,
+            Err(_) => {
+                report.push(SnapshotFile {
+                    tool,
+                    kind,
+                    source,
+                    stored_as: format!("files/{tool}/{kind}"),
+                    status: "unreadable_or_oversized",
+                    bytes: None,
+                    sha256: None,
+                });
+                continue;
+            }
+        };
+        if contains_sensitive_marker(&bytes) {
+            report.push(SnapshotFile {
+                tool,
+                kind,
+                source,
+                stored_as: format!("files/{tool}/{kind}"),
+                status: "skipped_sensitive_marker",
+                bytes: Some(bytes.len() as u64),
+                sha256: None,
+            });
+            continue;
+        }
+        let digest = format!("{:x}", Sha256::digest(&bytes));
+        let record = SnapshotFile {
+            tool,
+            kind,
+            source,
+            stored_as: format!("files/{tool}/{kind}"),
+            status: "included",
+            bytes: Some(bytes.len() as u64),
+            sha256: Some(digest),
+        };
+        payloads.push((record.clone(), bytes));
+        report.push(record);
+    }
+
+    let created = SystemTime::now().duration_since(UNIX_EPOCH)?.as_millis();
+    let snapshot_id = format!("ai-{created}");
+    let base = profile.join("Imports").join("ai-snapshots");
+    let destination = base.join(&snapshot_id);
+    println!("平台：{profile_name}");
+    println!("快照：{}", destination.display());
+    for item in &report {
+        println!(
+            "{:<28} {}",
+            format!("{}/{}", item.tool, item.kind),
+            item.status
+        );
+    }
+    ensure!(!payloads.is_empty(), "没有可安全备份的配置文件");
+    if !confirm {
+        println!("当前为预览模式；确认后才会写入开发盘。");
+        return Ok(());
+    }
+
+    let imports = profile.join("Imports");
+    let base_rel = Path::new("Imports").join("ai-snapshots");
+    let _ = crate::guard::checked(&profile, Path::new("Imports"))?;
+    match fs::symlink_metadata(&base) {
+        Ok(meta) => ensure!(
+            !crate::guard::linked(&meta) && meta.is_dir(),
+            "snapshot destination is not a real directory"
+        ),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => fs::create_dir(&base)?,
+        Err(error) => return Err(error.into()),
+    }
+    crate::guard::absent(&destination)?;
+    fs::create_dir(&destination)?;
+    let files_root = destination.join("files");
+    fs::create_dir(&files_root)?;
+    for (record, bytes) in &payloads {
+        let tool_dir = files_root.join(record.tool);
+        if !tool_dir.exists() {
+            fs::create_dir(&tool_dir)?;
+        }
+        crate::guard::new_file(&tool_dir.join(record.kind), bytes)?;
+    }
+    let manifest = SnapshotManifest {
+        schema_version: 1,
+        snapshot_id,
+        platform: profile_name.to_owned(),
+        created_unix_ms: created,
+        files: report,
+    };
+    crate::guard::new_file(
+        &destination.join("manifest.json"),
+        &serde_json::to_vec_pretty(&manifest)?,
+    )?;
+    println!("快照已创建：{}", destination.display());
+    let _ = (imports, base_rel);
     Ok(())
 }
 
