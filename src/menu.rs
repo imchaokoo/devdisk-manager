@@ -118,7 +118,7 @@ fn migrate(disk: &Disk) -> Result<()> {
 }
 fn initialize() -> Result<Disk> {
     let path = PathBuf::from(ask(
-        "输入现有分区下的空目录完整路径，例如 /Volumes/DevMac/DevDisk 或 E:\\DevDisk",
+        "输入现有分区下的 DevDisk 完整路径，例如 /Volumes/DevMac/DevDisk 或 E:\\DevDisk",
     )?);
     ensure!(
         path.is_absolute() && path.file_name().is_some_and(|s| s == "DevDisk"),
@@ -131,10 +131,13 @@ fn initialize() -> Result<Disk> {
         _ => bail!("此处仅支持 Mac 和 Windows，测试请选择模拟盘"),
     };
     println!("{path:?} · {role:?}");
+    let plan = Disk::plan_init(&path, role)?;
+    output::json(&plan)?;
     ensure!(
         yes("确认这是正确分区？仅创建文件夹和标记，不格式化。[y/N]")?,
         "已取消"
     );
+    ensure!(Disk::plan_init(&path, role)? == plan, "目录已变化，请重新检查");
     Disk::init(&path, role)
 }
 
@@ -226,7 +229,8 @@ pub fn run() -> Result<()> {
         println!(" 4 独立开发终端      5 克隆 Git 项目     6 弹出检查");
         println!(" 7 监听插入并询问    8 使用本地模拟盘    9 仅查看扫描结果");
         println!("10 无盘自检         11 管理 SDK 版本    12 查找本机 SDK");
-        println!("13 IDE 配置和插件   14 新盘只读检查      0 退出");
+        println!("13 IDE 配置和插件   14 新盘只读检查     16 拔插校验");
+        println!(" 0 退出");
         let input = ask("请选择")?;
         if input == "0" {
             break;
@@ -261,7 +265,7 @@ pub fn run() -> Result<()> {
                         }
                     }
                 }
-                "3" | "4" | "5" | "6" | "11" => {
+                "3" | "4" | "5" | "6" | "11" | "16" => {
                     if selected.is_none() {
                         selected = Some(pick()?)
                     }
@@ -269,6 +273,7 @@ pub fn run() -> Result<()> {
                     match input.as_str() {
                         "3" => migrate(d)?,
                         "11" => manage_sdk(d)?,
+                        "16" => crate::probe::interactive(d)?,
                         "4" => {
                             session::run(d, &[], false)?;
                             if yes("确认信任此盘并启动独立终端？输入 exit 返回。[y/N]")?

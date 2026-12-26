@@ -10,6 +10,7 @@ mod menu;
 mod migration;
 mod migration_plan;
 mod output;
+mod probe;
 mod scanner;
 mod sdk;
 mod session;
@@ -57,6 +58,14 @@ enum Action {
     },
     /// 只读查看 DevMac、DevWin、Shared 是否已挂载和初始化
     Volumes,
+    /// 校验重插后的样例，默认只读。写入或清理需要指定当前盘 ID
+    Probe {
+        root: PathBuf,
+        #[arg(long, value_name = "DISK_ID", conflicts_with = "remove")]
+        write: Option<String>,
+        #[arg(long, value_name = "DISK_ID")]
+        remove: Option<String>,
+    },
     /// 检测本机和已挂载的开发盘
     Doctor {
         #[arg(long)]
@@ -91,6 +100,9 @@ enum Action {
         root: PathBuf,
         #[arg(long, value_enum, default_value = "combined")]
         role: Role,
+        /// 只检查并列出保留和待创建的目录
+        #[arg(long)]
+        preview: bool,
     },
     /// 用临时样例演练中断续传、校验及恢复，无需连接 SSD
     SelfTest,
@@ -251,12 +263,29 @@ fn main() -> Result<()> {
             }
             output::storage(&report);
         }
-        Action::Init { root, role } => output::json(&Disk::init(&root, role)?)?,
+        Action::Init { root, role, preview } => {
+            if preview {
+                output::json(&Disk::plan_init(&root, role)?)?;
+            } else {
+                output::json(&Disk::init(&root, role)?)?;
+            }
+        }
+        Action::Probe { root, write, remove } => {
+            let action = if let Some(id) = write.as_deref() {
+                probe::Action::Write(id)
+            } else if let Some(id) = remove.as_deref() {
+                probe::Action::Remove(id)
+            } else {
+                probe::Action::Inspect
+            };
+            probe::run(&Disk::open(&root)?, action)?;
+        }
         Action::SelfTest => migration::batch::self_test()?,
         Action::Simulate { root } => output::json(&simulator::create(&root)?)?,
         Action::Validate { root } => {
             let disk = Disk::discover(&root)?;
             let _lock = disk.lock(false)?;
+            disk.validate_layout()?;
             output::json(&disk)?;
         }
         Action::ScanSdks => {

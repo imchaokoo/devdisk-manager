@@ -95,43 +95,132 @@ impl Role {
     }
 }
 
-impl Disk {
-    pub fn init(path: &Path, role: Role) -> Result<Self> {
-        if !path.try_exists()? {
-            fs::create_dir(path).context("parent must already exist")?;
-        }
-        let root = guard::directory(path)?;
-        if fs::read_dir(&root)?.next().is_some() {
-            let found =
-                Self::open(&root).context("refusing to initialize a non-empty directory")?;
-            ensure!(
-                found.marker.role == role,
-                "different role, existing layout was left intact"
-            );
-            return Ok(found);
-        }
-        for dir in role.roots() {
-            fs::create_dir(root.join(dir))?;
-        }
+const PROFILE_DIRS: [&str; 6] = ["Projects", "Apps", "SDK", "Cache", "Imports", "Templates"];
+const PLACEHOLDERS: [&str; 9] = [
+    "Apps", "SDK", "Projects", "Tools", "AI", "Config", "Cache", "Manifest", "Logs",
+];
+
+impl Role {
+    fn directories(self) -> Vec<PathBuf> {
+        let mut paths: Vec<_> = self.roots().iter().map(PathBuf::from).collect();
         for (folder, profiles) in [
             ("DevMac", &["mac-arm64", "mac-x64"][..]),
             ("DevWin", &["windows-x64"][..]),
         ] {
-            if !role.roots().contains(&folder) {
-                continue;
-            }
-            for profile in profiles {
-                let dir = root.join(folder).join(profile);
-                fs::create_dir(&dir)?;
-                for name in ["Projects", "Apps", "SDK", "Cache", "Imports", "Templates"] {
-                    fs::create_dir(dir.join(name))?;
+            if self.roots().contains(&folder) {
+                for profile in profiles {
+                    let dir = Path::new(folder).join(profile);
+                    paths.push(dir.clone());
+                    paths.extend(PROFILE_DIRS.map(|name| dir.join(name)));
                 }
             }
         }
-        if role.roots().contains(&"Shared") {
+        if self.roots().contains(&"Shared") {
             for name in ["Documents", "Models", "Transfers"] {
-                fs::create_dir(root.join("Shared").join(name))?;
+                paths.push(Path::new("Shared").join(name));
             }
+        }
+        paths
+    }
+}
+
+#[derive(Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct InitPlan {
+    pub role: Role,
+    pub existing_id: Option<String>,
+    pub preserve: Vec<PathBuf>,
+    pub create: Vec<PathBuf>,
+}
+
+// Only dedicated DevDisk roots may reuse empty folders from a manual setup
+// or from an interruption before the final marker write. Never import a tree.
+fn scaffold(root: &Path, role: Role, layout: &[PathBuf]) -> Result<Vec<PathBuf>> {
+    let mut preserve = Vec::new();
+    for item in walkdir::WalkDir::new(root).follow_root_links(false).min_depth(1) {
+        let entry = item?;
+        let rel = entry.path().strip_prefix(root)?;
+        let m = fs::symlink_metadata(entry.path())?;
+        ensure!(!guard::linked(&m), "拒绝链接或重解析点 {rel:?}");
+        ensure!(
+            matches!(role, Role::Mac | Role::Windows | Role::Shared)
+                && root.file_name().is_some_and(|s| s == "DevDisk"),
+            "refusing to initialize a non-empty directory"
+        );
+        let finder = rel.file_name().is_some_and(|s| s == ".DS_Store") && m.is_file();
+        let placeholder = role == Role::Mac && PLACEHOLDERS.iter().any(|p| rel == Path::new(p));
+        ensure!(
+            finder || (m.is_dir() && (placeholder || layout.iter().any(|p| p == rel))),
+            "发现已有资料或未知目录 {rel:?}，已停止初始化。请保留并检查原目录"
+        );
+        preserve.push(rel.to_owned());
+    }
+    preserve.sort();
+    Ok(preserve)
+}
+
+impl Disk {
+    pub fn validate_layout(&self) -> Result<()> {
+        for rel in self.marker.role.directories() {
+            let path = guard::checked(&self.root, &rel)?;
+            ensure!(path.is_dir(), "开发盘目录异常 {rel:?}");
+        }
+        Ok(())
+    }
+
+    pub fn plan_init(path: &Path, role: Role) -> Result<InitPlan> {
+        let mut plan = InitPlan {
+            role,
+            existing_id: None,
+            preserve: Vec::new(),
+            create: role.directories(),
+        };
+        match fs::symlink_metadata(path) {
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                let parent = path.parent().context("missing parent directory")?;
+                ensure!(parent.as_os_str().is_empty() || parent.is_dir(), "parent must already exist");
+                return Ok(plan);
+            }
+            Err(error) => return Err(error.into()),
+            Ok(_) => (),
+        }
+        let root = guard::directory(path)?;
+        if root.join(MARKER).try_exists()? {
+            let found = Self::open(&root)?;
+            ensure!(
+                found.marker.role == role,
+                "different role, existing layout was left intact"
+            );
+            found.validate_layout()?;
+            plan.existing_id = Some(found.marker.disk_id);
+            plan.create.clear();
+        } else {
+            plan.preserve = scaffold(&root, role, &plan.create)?;
+            plan.create.retain(|p| !plan.preserve.contains(p));
+        }
+        Ok(plan)
+    }
+
+    pub fn init(path: &Path, role: Role) -> Result<Self> {
+        let plan = Self::plan_init(path, role)?;
+        if let Some(id) = plan.existing_id {
+            let existing = Self::open(path)?;
+            ensure!(existing.marker.disk_id == id && existing.marker.role == role, "drive changed");
+            return Ok(existing);
+        }
+        if !path.try_exists()? {
+            fs::create_dir(path).context("parent must already exist")?;
+        }
+        let root = guard::directory(path)?;
+        for rel in plan.create {
+            let parent = guard::checked(&root, rel.parent().unwrap())?;
+            fs::create_dir(parent.join(rel.file_name().unwrap()))?;
+        }
+        if matches!(role, Role::Mac | Role::Windows | Role::Shared)
+            && root.file_name().is_some_and(|s| s == "DevDisk")
+        {
+            let ready = Self::plan_init(&root, role)?;
+            ensure!(ready.existing_id.is_none() && ready.create.is_empty(), "目录已变化，已停止写入标记");
         }
         let marker = Marker {
             schema_version: 1,
@@ -187,7 +276,7 @@ impl Disk {
         );
         let path = guard::checked(&self.root, &relative)
             .context("missing profile, use a freshly initialized directory")?;
-        for child in ["Projects", "Apps", "SDK", "Cache", "Imports", "Templates"] {
+        for child in PROFILE_DIRS {
             guard::directory(&path.join(child))?;
         }
         Ok(path)

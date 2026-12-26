@@ -502,3 +502,115 @@ fn native_volume_inventory_needs_no_initialized_disk() {
     }
     assert!(!home.path().join("DevDisk").exists());
 }
+
+#[test]
+fn manual_dev_mac_folders_and_interrupted_creation_are_preserved() {
+    let tmp = tempfile::tempdir().unwrap();
+    let home = tmp.path();
+    let root = home.join("DevDisk");
+    let init = ["init", "DevDisk", "--role", "mac"];
+    let preview = ["init", "DevDisk", "--role", "mac", "--preview"];
+    assert_eq!(ok(home, &preview)["role"], "mac");
+    assert!(!root.exists());
+    for name in [
+        "Apps", "SDK", "Projects", "Tools", "AI", "Config", "Cache", "Manifest", "Logs",
+    ] {
+        fs::create_dir_all(root.join(name)).unwrap();
+    }
+    fs::create_dir_all(root.join("DevMac/mac-arm64/SDK")).unwrap();
+    fs::write(root.join("SDK/.DS_Store"), b"finder").unwrap();
+    let plan = ok(home, &preview);
+    assert_eq!(plan["preserve"].as_array().unwrap().len(), 13);
+    assert!(!root.join("Manifests").exists());
+    assert!(!root.join("devdisk.json").exists());
+    let snapshot = ok(home, &init);
+    assert_eq!(snapshot, ok(home, &init));
+    assert_eq!(snapshot, ok(home, &["validate", "DevDisk"]));
+    assert_eq!(fs::read(root.join("SDK/.DS_Store")).unwrap(), b"finder");
+    assert!(root.join("DevMac/mac-arm64/SDK").is_dir());
+    assert!(root.join("DevMac/mac-x64/Projects").is_dir());
+    assert!(!root.join("DevWin").exists());
+    fs::remove_dir(root.join("DevMac/mac-x64/Cache")).unwrap();
+    assert!(!invoke(home, &["validate", "DevDisk"]).status.success());
+    assert!(!invoke(home, &init).status.success());
+}
+
+#[test]
+fn setup_rejects_populated_placeholders_and_unknown_directories_before_writing() {
+    let tmp = tempfile::tempdir().unwrap();
+    let home = tmp.path();
+    let root = home.join("DevDisk");
+    fs::create_dir_all(root.join("Projects")).unwrap();
+    let source = root.join("Projects/keep.txt");
+    fs::write(&source, b"untouched").unwrap();
+    let init = ["init", "DevDisk", "--role", "mac"];
+    assert!(!invoke(home, &init).status.success());
+    assert_eq!(fs::read(&source).unwrap(), b"untouched");
+    fs::rename(&source, home.join("keep.txt")).unwrap();
+    fs::create_dir(root.join("unexpected")).unwrap();
+    assert!(!invoke(home, &init).status.success());
+    assert!(!root.join("DevMac").exists());
+    assert!(!root.join("devdisk.json").exists());
+}
+
+#[test]
+fn a_sample_survives_a_changed_mount_point_and_requires_a_matching_id() {
+    let tmp = tempfile::tempdir().unwrap();
+    let home = tmp.path();
+    let disk = ok(home, &["init", "DevDisk", "--role", "shared"]);
+    let id = disk["marker"]["diskId"].as_str().unwrap();
+    let state = ok(home, &["probe", "DevDisk"]);
+    assert_eq!(state["state"], "absent");
+    assert!(!invoke(home, &["probe", "DevDisk", "--write", "wrong"]).status.success());
+    assert!(!Path::new(state["file"].as_str().unwrap()).exists());
+    let write = ["probe", "DevDisk", "--write", id];
+    let created = ok(home, &write);
+    assert_eq!(created["state"], "writtenAndVerified");
+    assert!(!invoke(home, &write).status.success());
+    fs::rename(home.join("DevDisk"), home.join("reconnected")).unwrap();
+    let verify = ["probe", "reconnected"];
+    let verified = ok(home, &verify);
+    assert_eq!(verified["state"], "verified");
+    assert_eq!(created["sha256"], verified["sha256"]);
+    let path = Path::new(verified["file"].as_str().unwrap());
+    let original = fs::read(path).unwrap();
+    assert_eq!(original.len(), 1024 * 1024);
+    let remove = ["probe", "reconnected", "--remove", id];
+    let mut damaged = original.clone();
+    damaged[1000] ^= 1;
+    fs::write(path, &damaged).unwrap();
+    assert!(!invoke(home, &verify).status.success());
+    assert!(!invoke(home, &remove).status.success());
+    assert_eq!(fs::read(path).unwrap(), damaged);
+    fs::write(path, &original).unwrap();
+    assert!(!invoke(home, &["probe", "reconnected", "--remove", "wrong"]).status.success());
+    assert_eq!(ok(home, &remove)["state"], "removed");
+    assert!(!path.exists());
+    assert_eq!(ok(home, &verify)["state"], "absent");
+}
+
+#[cfg(unix)]
+#[test]
+fn linked_scaffolds_and_probe_files_are_never_followed() {
+    use std::os::unix::fs::symlink;
+    let tmp = tempfile::tempdir().unwrap();
+    let home = tmp.path();
+    let root = home.join("DevDisk");
+    fs::create_dir(&root).unwrap();
+    let outside = home.join("outside");
+    fs::create_dir(&outside).unwrap();
+    symlink(&outside, root.join("DevMac")).unwrap();
+    let init = ["init", "DevDisk", "--role", "mac"];
+    assert!(!invoke(home, &init).status.success());
+    assert!(!outside.join("mac-arm64").exists());
+    fs::remove_file(root.join("DevMac")).unwrap();
+    let disk = ok(home, &init);
+    let id = disk["marker"]["diskId"].as_str().unwrap();
+    let file = outside.join("mine");
+    fs::write(&file, "mine").unwrap();
+    symlink(&file, root.join("Manifests/devdisk-probe-v1.bin")).unwrap();
+    for op in ["--remove", "--write"] {
+        assert!(!invoke(home, &["probe", "DevDisk", op, id]).status.success());
+    }
+    assert_eq!(fs::read_to_string(&file).unwrap(), "mine");
+}
