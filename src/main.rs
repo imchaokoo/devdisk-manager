@@ -40,6 +40,12 @@ enum Action {
         #[arg(long)]
         json: bool,
     },
+    /// Preview or explicitly create a safe AI CLI configuration snapshot
+    AiSnapshot {
+        root: PathBuf,
+        #[arg(long)]
+        confirm: bool,
+    },
     /// IDE 配置快照、差异、离线回滚和插件管理
     Ide {
         #[command(subcommand)]
@@ -213,6 +219,7 @@ fn main() -> Result<()> {
         .action
         .unwrap_or(Action::Doctor { json: false })
     {
+        Action::AiSnapshot { root, confirm } => ai::snapshot(&root, confirm)?,
         Action::AiScan { json } => {
             if json {
                 output::json(&ai::scan()?)?;
