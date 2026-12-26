@@ -283,12 +283,12 @@ pub fn snapshot(root: &Path, confirm: bool) -> Result<()> {
         let relative_path = Path::new(relative);
         let source = match crate::guard::checked(&home, relative_path) {
             Ok(path) => path,
-            Err(error) if !home.join(relative_path).exists() => {
+            Err(_error) if !home.join(relative_path).exists() => {
                 report.push(SnapshotFile {
                     tool,
                     kind,
                     source: home.join(relative_path),
-                    stored_as: format!("files/{tool}/{kind}"),
+                    stored_as: format!("files/{tool}/{}", relative_path.file_name().unwrap_or_default().to_string_lossy()),
                     status: "missing",
                     bytes: None,
                     sha256: None,
@@ -386,7 +386,8 @@ pub fn snapshot(root: &Path, confirm: bool) -> Result<()> {
         if !tool_dir.exists() {
             fs::create_dir(&tool_dir)?;
         }
-        crate::guard::new_file(&tool_dir.join(record.kind), bytes)?;
+        let filename = Path::new(&record.stored_as).file_name().context("invalid snapshot filename")?;
+        crate::guard::new_file(&tool_dir.join(filename), bytes)?;
     }
     let manifest = SnapshotManifest {
         schema_version: 1,
