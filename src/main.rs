@@ -1,4 +1,5 @@
 mod ai;
+mod ai_links;
 mod apps;
 mod config;
 mod device;
@@ -37,6 +38,14 @@ enum Action {
     Menu,
     /// 只读盘点 Pi、Codex、Claude Code 的已知配置位置
     AiScan {
+        #[arg(long)]
+        json: bool,
+    },
+    /// 只读检查 AI 工具主目录、SSD 软链接及本机备份
+    AiLinks {
+        root: PathBuf,
+        #[arg(long)]
+        profile: Option<String>,
         #[arg(long)]
         json: bool,
     },
@@ -244,6 +253,11 @@ fn main() -> Result<()> {
         .action
         .unwrap_or(Action::Doctor { json: false })
     {
+        Action::AiLinks {
+            root,
+            profile,
+            json,
+        } => ai_links::run(&root, profile.as_deref(), json)?,
         Action::AiSnapshot { root, confirm } => ai::snapshot(&root, confirm)?,
         Action::AiSnapshots { root } => ai::list_snapshots(&root)?,
         Action::AiDiff { root, left, right } => ai::diff_snapshots(&root, &left, &right)?,

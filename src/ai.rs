@@ -4,7 +4,7 @@ use anyhow::{bail, ensure, Context, Result};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::{
-    env, fs,
+    fs,
     path::{Path, PathBuf},
     time::{SystemTime, UNIX_EPOCH},
 };
@@ -35,7 +35,7 @@ struct DirectoryEntry {
 
 fn inspect_file(kind: &'static str, path: PathBuf) -> FileEntry {
     match fs::symlink_metadata(&path) {
-        Ok(meta) if meta.file_type().is_symlink() => FileEntry {
+        Ok(meta) if crate::guard::linked(&meta) => FileEntry {
             kind,
             path,
             status: "symlink_skipped",
@@ -70,7 +70,7 @@ fn inspect_file(kind: &'static str, path: PathBuf) -> FileEntry {
 
 fn inspect_dir(kind: &'static str, path: PathBuf) -> DirectoryEntry {
     match fs::symlink_metadata(&path) {
-        Ok(meta) if meta.file_type().is_symlink() => DirectoryEntry {
+        Ok(meta) if crate::guard::linked(&meta) => DirectoryEntry {
             kind,
             path,
             status: "symlink_skipped",
@@ -109,27 +109,69 @@ fn inspect_dir(kind: &'static str, path: PathBuf) -> DirectoryEntry {
 }
 
 fn home() -> Result<PathBuf> {
-    if let Some(path) = env::var_os("HOME").or_else(|| env::var_os("USERPROFILE")) {
-        return Ok(PathBuf::from(path));
+    crate::storage_scan::home()
+}
+
+fn ancestor_status(home: &Path, path: &Path) -> Option<&'static str> {
+    let Ok(relative) = path.strip_prefix(home) else {
+        return Some("unsafe_path");
+    };
+    let Some(relative) = relative.parent() else {
+        return Some("unsafe_path");
+    };
+    let mut parent = home.to_owned();
+    for component in relative.components() {
+        let std::path::Component::Normal(name) = component else {
+            return Some("unsafe_path");
+        };
+        parent.push(name);
+        match fs::symlink_metadata(&parent) {
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Some("missing"),
+            Err(_) => return Some("unreadable"),
+            Ok(meta) if crate::guard::linked(&meta) => return Some("symlink_skipped"),
+            Ok(meta) if !meta.is_dir() => return Some("not_a_directory"),
+            Ok(_) => {}
+        }
     }
-    Ok(env::current_dir()?)
+    None
 }
 
 fn entry(
+    home: &Path,
     tool: &'static str,
     config_paths: Vec<(&'static str, PathBuf)>,
     dirs: Vec<(&'static str, PathBuf)>,
 ) -> Entry {
     let config_files: Vec<_> = config_paths
         .into_iter()
-        .map(|(kind, path)| inspect_file(kind, path))
+        .map(|(kind, path)| match ancestor_status(home, &path) {
+            Some(status) => FileEntry {
+                kind,
+                path,
+                status,
+                bytes: None,
+            },
+            None => inspect_file(kind, path),
+        })
         .collect();
     let asset_directories: Vec<_> = dirs
         .into_iter()
-        .map(|(kind, path)| inspect_dir(kind, path))
+        .map(|(kind, path)| match ancestor_status(home, &path) {
+            Some(status) => DirectoryEntry {
+                kind,
+                path,
+                status,
+                entries: None,
+            },
+            None => inspect_dir(kind, path),
+        })
         .collect();
-    let installed = config_files.iter().any(|f| f.status == "present")
-        || asset_directories.iter().any(|d| d.status == "present");
+    let installed = config_files
+        .iter()
+        .any(|f| matches!(f.status, "present" | "symlink_skipped"))
+        || asset_directories
+            .iter()
+            .any(|d| matches!(d.status, "present" | "symlink_skipped"));
     Entry {
         tool,
         installed,
@@ -150,6 +192,7 @@ pub fn scan() -> Result<Vec<Entry>> {
 
     let entries = vec![
         entry(
+            &home,
             "pi",
             vec![
                 ("settings", pi.join("settings.json")),
@@ -158,11 +201,13 @@ pub fn scan() -> Result<Vec<Entry>> {
             vec![("extensions", pi.join("extensions")), ("skills", pi_skills)],
         ),
         entry(
+            &home,
             "codex",
             vec![("config", codex.join("config.toml"))],
             vec![("skills", codex_skills)],
         ),
         entry(
+            &home,
             "claude_code",
             vec![
                 ("settings", claude.join("settings.json")),
@@ -184,9 +229,9 @@ pub fn display() -> Result<()> {
             "{}  {}",
             tool.tool,
             if tool.installed {
-                "已发现"
+                "已发现路径"
             } else {
-                "未发现"
+                "未发现路径"
             }
         );
         for file in tool.config_files {
@@ -1071,6 +1116,30 @@ mod tests {
         #[cfg(windows)]
         std::os::windows::fs::symlink_dir(outside.path(), tmp.path().join(".codex")).unwrap();
         assert!(checked_target(tmp.path(), "codex", "config").is_err());
+    }
+
+    #[test]
+    fn inventory_skips_linked_ancestors() {
+        let tmp = tempfile::tempdir().unwrap();
+        let outside = tempfile::tempdir().unwrap();
+        fs::write(outside.path().join("config.toml"), b"private").unwrap();
+        fs::create_dir(outside.path().join("skills")).unwrap();
+        let linked = tmp.path().join(".codex");
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(outside.path(), &linked).unwrap();
+        #[cfg(windows)]
+        std::os::windows::fs::symlink_dir(outside.path(), &linked).unwrap();
+        let report = entry(
+            tmp.path(),
+            "codex",
+            vec![("config", linked.join("config.toml"))],
+            vec![("skills", linked.join("skills"))],
+        );
+        assert!(report.installed);
+        assert_eq!(report.config_files[0].status, "symlink_skipped");
+        assert!(report.config_files[0].bytes.is_none());
+        assert_eq!(report.asset_directories[0].status, "symlink_skipped");
+        assert!(report.asset_directories[0].entries.is_none());
     }
 
     #[test]

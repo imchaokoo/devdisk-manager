@@ -372,3 +372,39 @@ devdisk-manager ai-rollback UNDO_ID --confirm
 支持的选择为 codex/config、pi/settings、pi/mcp_config、claude_code/settings、claude_code/mcp_config。仅恢复同平台快照中已包含且摘要、大小和路径校验通过的文件。缺少本机配置父目录、目录或文件包含链接/重解析点、超过 1 MiB 或快照触发凭据标记检查时一律停止，不创建工具目录（请先在本机安装并初始化工具）。凭据标记检查不是完整的密钥检测，不要将敏感数据放到共享介质。
 
 默认仅预览摘要及路径，不打印内容。确认后先把原件保存在本机用户目录 .devdisk-ai-undo，输出回滚编号，再以同目录暂存文件替换目标并读回校验。备份可能包含本机凭据，不应上传或同步。回滚无需外置盘，也默认只预览；如果目标已被修改则拒绝覆盖。原文件不存在时，回滚只会删除摘要仍匹配的新增文件。当前不支持自动恢复链接迁移后的 AI 配置、运行时会话、历史、Skills 或插件。
+
+
+## AI 迁移链接检查
+
+菜单 **21** 或 ai-links 可以针对明确给定的 DevDisk 绝对根目录检查已安装或已迁移的三个 AI CLI。未挂载时也可用同一路径检查本机链接，不需要先初始化或创建该目录。
+
+~~~sh
+devdisk-manager ai-links /Volumes/DevMac/DevDisk
+devdisk-manager ai-links /Volumes/DevMac/DevDisk --json
+~~~
+
+Windows 示例：devdisk-manager ai-links E:\DevDisk。默认使用当前主机平台；测试或查看指定平台的预期目录可使用 --profile mac-arm64、mac-x64 或 windows-x64。
+
+| 工具 | 本机入口 | 手工迁移的 Mac 目录 | 按平台隔离的候选目录 |
+| --- | --- | --- | --- |
+| Codex | ~/.codex | AI/Codex/Home | DevMac/mac-arm64/AI/Codex/Home |
+| Pi | ~/.pi | AI/Pi/Home | DevMac/mac-arm64/AI/Pi/Home |
+| Claude Code | ~/.claude | AI/Claude/Home | DevMac/mac-arm64/AI/Claude/Home |
+
+表中的平台候选以 M1 Mac 为例；Intel 对应 DevMac/mac-x64，Windows 对应 DevWin/windows-x64。新候选路径仅用于检查和后续迁移规划，不会自动创建。旧版 Mac 手工迁移目录可以检查，但不会自动纳管。
+
+| 状态 | 含义 |
+| --- | --- |
+| local_directory | 仍是正常本机目录 |
+| link_matches_registered_root | 链接的绝对目标与预期已登记盘目录匹配 |
+| link_matches_unregistered_root | 链接与旧目录匹配，但尚未验证 DevDisk 标记 |
+| root_unavailable | 预期根路径不可见，可能未挂盘 |
+| target_missing | 根目录可见，但目标目录链缺失 |
+| target_blocked / root_blocked | 发现链接、重解析点、异常文件或不可检查目录 |
+| root_identity_unverified | 目标匹配但盘标记异常或角色不符 |
+| unexpected_link / relative_link | 非预期绝对目标或相对链接，需人工复核 |
+| local_missing | 本机入口不存在 |
+
+匹配使用明确的绝对路径，不解析任意链接或自动遍历其目标。会额外发现本机同级 .codex.backup-*、.pi.backup-*、.claude.backup-* 候选，最多列出每个工具前 32 项；不读取其中的内容。backupScanComplete 为 false 时结果可能不完整。Windows 的路径大小写或别名差异可能导致保守的未匹配结果。
+
+路径匹配与盘标记均不能证明介质的物理身份、历史完整性、配置可用或实际运行成功。请核对原盘身份、保留原件并另行启动相应工具执行功能验收。本命令不申请权限，不创建、修改、修复或删除任何文件。配置恢复仍拒绝链接目录；实际恢复和离线回退分别在菜单 **22、23** 中使用。

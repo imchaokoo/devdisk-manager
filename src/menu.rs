@@ -236,7 +236,8 @@ pub fn run() -> Result<()> {
         println!("10 无盘自检         11 管理 SDK 版本    12 查找本机 SDK");
         println!("13 IDE 配置和插件   14 新盘只读检查     15 首次接盘向导");
         println!("16 拔插校验         17 AI 工具盘点       18 AI 配置快照       19 快照列表");
-        println!("20 AI 恢复预览");
+        println!("20 AI 恢复预览       21 AI 迁移链接检查    22 AI 单文件恢复");
+        println!("23 AI 本机回滚");
         println!(" 0 退出");
         let input = ask("请选择")?;
         if input == "0" {
@@ -269,6 +270,44 @@ pub fn run() -> Result<()> {
                     let root = ask("输入已挂载的 DevDisk 根目录")?;
                     let snapshot = ask("输入快照 ID")?;
                     crate::ai::preview_restore(Path::new(&root), &snapshot)?;
+                }
+                "21" => {
+                    let root = ask("输入 DevDisk 绝对路径（可检查尚未连接的盘）")?;
+                    let root = if root.is_empty() {
+                        selected
+                            .as_ref()
+                            .map(|disk| disk.root.clone())
+                            .ok_or_else(|| anyhow::anyhow!("请先指定盘路径"))?
+                    } else {
+                        PathBuf::from(root)
+                    };
+                    crate::ai_links::run(&root, None, false)?;
+                }
+                "22" => {
+                    let root = PathBuf::from(ask("输入已挂载的 DevDisk 根目录")?);
+                    let snapshot = ask("输入快照 ID")?;
+                    let choices = [
+                        ("codex", "config"),
+                        ("pi", "settings"),
+                        ("pi", "mcp_config"),
+                        ("claude_code", "settings"),
+                        ("claude_code", "mcp_config"),
+                    ];
+                    for (index, (tool, kind)) in choices.iter().enumerate() {
+                        println!("{}  {tool}/{kind}", index + 1);
+                    }
+                    let (tool, kind) = choices[select(choices.len())?];
+                    crate::ai::restore_selected(&root, &snapshot, tool, kind, false)?;
+                    if yes("已检查可信快照内容并关闭目标工具，确认恢复单文件？[y/N]")? {
+                        crate::ai::restore_selected(&root, &snapshot, tool, kind, true)?;
+                    }
+                }
+                "23" => {
+                    let undo = ask("输入本机回滚编号")?;
+                    crate::ai::rollback_restore(&undo, false)?;
+                    if yes("已关闭目标工具，确认回滚？[y/N]")? {
+                        crate::ai::rollback_restore(&undo, true)?;
+                    }
                 }
                 "18" => {
                     let root = ask("输入已挂载的 DevDisk 根目录")?;
