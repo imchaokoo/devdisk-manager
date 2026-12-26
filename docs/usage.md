@@ -345,7 +345,7 @@ devdisk-manager ai-scan --json
 
 ## AI 配置快照（预览优先）
 
-`devdisk-manager ai-snapshots <DevDisk根目录>` 可列出已创建的有效快照及文件状态、大小和 SHA-256，不读取配置正文。\n\n`devdisk-manager ai-snapshot <DevDisk根目录>` 默认只预览，不写入。确认后追加 `--confirm` 创建快照；交互菜单可选择 **18 AI 配置快照** 并二次确认；选择 **19 快照列表** 查看已创建的快照。
+`devdisk-manager ai-snapshots <DevDisk根目录>` 可列出已创建的有效快照及文件状态、大小和 SHA-256，不读取配置正文。使用 `devdisk-manager ai-diff <DevDisk根目录> <旧快照ID> <新快照ID>` 可比较两个快照的文件状态与 SHA-256，只输出新增、移除、变化和未变化，不修改本机配置。\n\n`devdisk-manager ai-snapshot <DevDisk根目录>` 默认只预览，不写入。确认后追加 `--confirm` 创建快照；交互菜单可选择 **18 AI 配置快照** 并二次确认；选择 **19 快照列表** 查看已创建的快照。
 
 当前仅支持 macOS Apple Silicon、macOS Intel 和 Windows x64。快照只尝试收集 Pi、Codex CLI、Claude Code 的常见用户配置文件，每个文件限制 1 MiB。发现 API key、token、密码、授权头、私钥等敏感标记时，整个文件跳过，不做部分脱敏。无法检查、超大或符号链接路径也不会复制。
 
