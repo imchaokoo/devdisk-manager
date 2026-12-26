@@ -79,7 +79,10 @@ fn role(volume: &Volume, windows: bool) -> Result<Role> {
 
 fn plan(volume: &Volume, all: &[Volume], windows: bool) -> Result<Proposal> {
     ensure!(
-        all.iter().filter(|v| v.label.eq_ignore_ascii_case(&volume.label)).count() == 1,
+        all.iter()
+            .filter(|v| v.label.eq_ignore_ascii_case(&volume.label))
+            .count()
+            == 1,
         "有重名卷，请先确认设备"
     );
     let role = role(volume, windows)?;
@@ -125,7 +128,9 @@ fn scan() -> Result<Scan> {
 }
 
 fn apply(current: Scan, expected: &str) -> Result<Disk> {
-    let entry = current.ready.into_iter()
+    let entry = current
+        .ready
+        .into_iter()
         .find(|item| item.confirmation == expected)
         .context("卷、挂载点或目录已变化，请重新预览并确认")?;
     ensure!(
@@ -181,7 +186,10 @@ pub fn interactive() -> Result<Disk> {
     if let Some(id) = &chosen.plan.existing_id {
         println!("已初始化，盘 ID {id}，将直接选中。");
     } else {
-        println!("保留 {:?}\n新建 {:?}", chosen.plan.preserve, chosen.plan.create);
+        println!(
+            "保留 {:?}\n新建 {:?}",
+            chosen.plan.preserve, chosen.plan.create
+        );
         ensure!(
             menu::yes("核对无误，确认只创建目录和标记？不格式化，不移动原件。[y/N]")?,
             "已取消"
@@ -251,7 +259,8 @@ mod tests {
         let token = current(&first).ready.remove(0).confirmation;
         let mut other = first.clone();
         other.label = "DEVMAC".into();
-        assert!(inspect(&[first.clone(), other.clone()], false).ready.is_empty());
+        let duplicate = inspect(&[first.clone(), other], false);
+        assert!(duplicate.ready.is_empty());
         other = first.clone();
         other.eligible = false;
         assert!(current(&other).ready.is_empty());

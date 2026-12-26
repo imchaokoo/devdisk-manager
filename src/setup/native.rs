@@ -20,7 +20,11 @@ fn mac_info(mount: &std::path::Path) -> Result<Volume> {
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
             .spawn()?;
-        child.stdin.take().context("plutil input")?.write_all(&raw.stdout)?;
+        child
+            .stdin
+            .take()
+            .context("plutil input")?
+            .write_all(&raw.stdout)?;
         let value = child.wait_with_output()?;
         ensure!(value.status.success(), "缺少宗卷信息 {key}");
         Ok(String::from_utf8(value.stdout)?.trim_end().to_owned())
