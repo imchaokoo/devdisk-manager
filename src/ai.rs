@@ -65,10 +65,6 @@ fn inspect_dir(kind: &'static str, path: PathBuf) -> DirectoryEntry {
     }
 }
 
-fn exists_dir(path: &Path) -> bool {
-    fs::symlink_metadata(path).is_ok_and(|m| m.is_dir() && !m.file_type().is_symlink())
-}
-
 fn home() -> Result<PathBuf> {
     if let Some(path) = env::var_os("HOME").or_else(|| env::var_os("USERPROFILE")) {
         return Ok(PathBuf::from(path));
@@ -78,7 +74,6 @@ fn home() -> Result<PathBuf> {
 
 fn entry(
     tool: &'static str,
-    home: &Path,
     config_paths: Vec<(&'static str, PathBuf)>,
     dirs: Vec<(&'static str, PathBuf)>,
 ) -> Entry {
@@ -88,7 +83,6 @@ fn entry(
         .map(|(kind, path)| inspect_dir(kind, path)).collect();
     let installed = config_files.iter().any(|f| f.status == "present")
         || asset_directories.iter().any(|d| d.status == "present");
-    let _ = home;
     Entry { tool, installed, config_files, asset_directories }
 }
 
@@ -103,19 +97,19 @@ pub fn scan() -> Result<Vec<Entry>> {
     let claude_skills = claude.join("skills");
 
     let entries = vec![
-        entry("pi", &home, vec![
+        entry("pi", vec![
             ("settings", pi.join("settings.json")),
             ("mcp_config", pi.join("mcp.json")),
         ], vec![
             ("extensions", pi.join("extensions")),
             ("skills", pi_skills),
         ]),
-        entry("codex", &home, vec![
+        entry("codex", vec![
             ("config", codex.join("config.toml")),
         ], vec![
             ("skills", codex_skills),
         ]),
-        entry("claude_code", &home, vec![
+        entry("claude_code", vec![
             ("settings", claude.join("settings.json")),
             ("mcp_config", claude.join("mcp.json")),
         ], vec![
