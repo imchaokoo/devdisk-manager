@@ -341,3 +341,12 @@ devdisk-manager ai-scan --json
 ```
 
 状态含义：`present` 表示路径存在，`missing` 表示未发现，`symlink_skipped` 表示为避免跟随链接而跳过，`unreadable` 表示无法检查。盘点只覆盖当前版本列出的常见路径，不代表完整发现所有自定义安装位置。此功能目前只做盘点，不备份、不恢复、不修改本机配置。
+
+
+## AI 配置快照（预览优先）
+
+`devdisk-manager ai-snapshot <DevDisk根目录>` 默认只预览，不写入。确认后追加 `--confirm` 创建快照；交互菜单可选择 **18 AI 配置快照** 并二次确认。
+
+当前仅支持 macOS Apple Silicon、macOS Intel 和 Windows x64。快照只尝试收集 Pi、Codex CLI、Claude Code 的常见用户配置文件，每个文件限制 1 MiB。发现 API key、token、密码、授权头、私钥等敏感标记时，整个文件跳过，不做部分脱敏。无法检查、超大或符号链接路径也不会复制。
+
+快照写入当前平台目录的 `Imports/ai-snapshots`，包含文件清单、大小和 SHA-256。当前版本不备份 Skills、扩展、会话、登录态或密钥，也不提供恢复；请把它视为配置文件的受限备份实验功能，而不是完整迁移方案。敏感标记扫描是保守规则，不保证识别所有形式的凭据，创建前仍应检查本机配置内容。
