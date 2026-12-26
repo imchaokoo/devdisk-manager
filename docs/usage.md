@@ -328,3 +328,16 @@ devdisk-manager eject "$ROOT" --confirm DISK_ID
 3. 用副本测试校验失败、离线回滚、空间不足和占用时拒绝弹出。
 4. 检查各分区均已退出，分别验证 Mac 与 Windows 的系统弹出结果。
 5. 进行 24 小时真实开发负载及休眠唤醒测试，观察断连、温度和文件校验情况。
+
+## AI 工具只读盘点
+
+菜单 **17** 或 `devdisk-manager ai-scan` 可盘点 Pi、Codex CLI 和 Claude Code 的常见用户配置位置，以及扩展、Skills、Commands 目录。该操作不需要连接 DevDisk，也不会启动工具、读取配置正文或打印密钥。
+
+默认输出适合人工检查；追加 `--json` 可输出结构化结果：
+
+```sh
+devdisk-manager ai-scan
+devdisk-manager ai-scan --json
+```
+
+状态含义：`present` 表示路径存在，`missing` 表示未发现，`symlink_skipped` 表示为避免跟随链接而跳过，`unreadable` 表示无法检查。盘点只覆盖当前版本列出的常见路径，不代表完整发现所有自定义安装位置。此功能目前只做盘点，不备份、不恢复、不修改本机配置。
