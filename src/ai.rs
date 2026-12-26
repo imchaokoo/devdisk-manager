@@ -616,8 +616,14 @@ fn load_snapshot(base: &Path, id: &str) -> Result<SnapshotManifestView> {
     let dir = crate::guard::checked(base, Path::new(id))?;
     let bytes = crate::guard::small_file(&dir.join("manifest.json"), 2 * 1024 * 1024)?;
     let manifest: SnapshotManifestView = serde_json::from_slice(&bytes)?;
-    ensure!(manifest.schema_version == 1, "unsupported snapshot schema version");
-    ensure!(manifest.snapshot_id == id, "snapshot manifest ID does not match directory");
+    ensure!(
+        manifest.schema_version == 1,
+        "unsupported snapshot schema version"
+    );
+    ensure!(
+        manifest.snapshot_id == id,
+        "snapshot manifest ID does not match directory"
+    );
     Ok(manifest)
 }
 
@@ -668,11 +674,17 @@ pub fn preview_restore(root: &Path, id: &str) -> Result<()> {
     println!("AI 配置恢复预览：{}", snapshot.snapshot_id);
     for file in &snapshot.files {
         if file.status != "included" {
-            println!("跳过  {}/{}：快照状态为 {}", file.tool, file.kind, file.status);
+            println!(
+                "跳过  {}/{}：快照状态为 {}",
+                file.tool, file.kind, file.status
+            );
             skipped += 1;
             continue;
         }
-        let expected = file.sha256.as_deref().context("included file has no SHA-256")?;
+        let expected = file
+            .sha256
+            .as_deref()
+            .context("included file has no SHA-256")?;
         let payload_relative = safe_payload_path(&file.stored_as, &file.tool)?;
         let payload_path = crate::guard::checked(&snapshot_dir, &payload_relative)?;
         let payload = crate::guard::small_file(&payload_path, 1024 * 1024)?;
@@ -696,24 +708,26 @@ pub fn preview_restore(root: &Path, id: &str) -> Result<()> {
                 println!("阻止  {}：目标是符号链接 {}", file.tool, target.display());
                 skipped += 1;
             }
-            Ok(meta) if meta.is_file() => {
-                match crate::guard::small_file(&target, 1024 * 1024) {
-                    Ok(current) => {
-                        let current_hash = format!("{:x}", Sha256::digest(&current));
-                        if current_hash == actual {
-                            println!("不变  {} -> {}", file.tool, target.display());
-                            unchanged += 1;
-                        } else {
-                            println!("替换  {} -> {}（恢复前必须备份本机原件）", file.tool, target.display());
-                            replace += 1;
-                        }
-                    }
-                    Err(_) => {
-                        println!("阻止  {}：目标不可读取或超过 1 MiB", target.display());
-                        skipped += 1;
+            Ok(meta) if meta.is_file() => match crate::guard::small_file(&target, 1024 * 1024) {
+                Ok(current) => {
+                    let current_hash = format!("{:x}", Sha256::digest(&current));
+                    if current_hash == actual {
+                        println!("不变  {} -> {}", file.tool, target.display());
+                        unchanged += 1;
+                    } else {
+                        println!(
+                            "替换  {} -> {}（恢复前必须备份本机原件）",
+                            file.tool,
+                            target.display()
+                        );
+                        replace += 1;
                     }
                 }
-            }
+                Err(_) => {
+                    println!("阻止  {}：目标不可读取或超过 1 MiB", target.display());
+                    skipped += 1;
+                }
+            },
             Ok(_) => {
                 println!("阻止  {}：目标不是普通文件", target.display());
                 skipped += 1;
