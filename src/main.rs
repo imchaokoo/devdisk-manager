@@ -49,6 +49,11 @@ enum Action {
         #[arg(long)]
         json: bool,
     },
+    /// 预览或显式确认 AI 主目录迁移、链接建立和迁回本机
+    AiHome {
+        #[command(subcommand)]
+        action: ai_links::actions::Action,
+    },
     /// Preview or explicitly create a safe AI CLI configuration snapshot
     AiSnapshot {
         root: PathBuf,
@@ -258,6 +263,7 @@ fn main() -> Result<()> {
             profile,
             json,
         } => ai_links::run(&root, profile.as_deref(), json)?,
+        Action::AiHome { action } => ai_links::actions::run(action)?,
         Action::AiSnapshot { root, confirm } => ai::snapshot(&root, confirm)?,
         Action::AiSnapshots { root } => ai::list_snapshots(&root)?,
         Action::AiDiff { root, left, right } => ai::diff_snapshots(&root, &left, &right)?,

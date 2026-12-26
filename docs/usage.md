@@ -408,3 +408,30 @@ Windows 示例：devdisk-manager ai-links E:\DevDisk。默认使用当前主机�
 匹配使用明确的绝对路径，不解析任意链接或自动遍历其目标。会额外发现本机同级 .codex.backup-*、.pi.backup-*、.claude.backup-* 候选，最多列出每个工具前 32 项；不读取其中的内容。backupScanComplete 为 false 时结果可能不完整。Windows 的路径大小写或别名差异可能导致保守的未匹配结果。
 
 路径匹配与盘标记均不能证明介质的物理身份、历史完整性、配置可用或实际运行成功。请核对原盘身份、保留原件并另行启动相应工具执行功能验收。本命令不申请权限，不创建、修改、修复或删除任何文件。配置恢复仍拒绝链接目录；实际恢复和离线回退分别在菜单 **22、23** 中使用。
+
+
+## AI 主目录迁移与恢复
+
+菜单 **24** 和 ai-home 仅处理单个明确选择的工具（codex、pi、claude-code）；与普通复制功能隔离。完整主目录可能包含认证凭据、会话历史、私有配置及其他敏感材料，只能使用自己信任且妥善保护的开发盘。不要将这些数据或迁移报告上传到公开仓库。工具不会设置加密或自动启动 AI CLI。
+
+首先关闭目标工具、编辑器及其他正在使用这些目录的程序。默认只读预览，计算全部普通文件的 SHA-256 摘要，输出确认码；再次执行时必须提供预览中完整 confirmation 字符串并重新校验。不同盘 ID、路径或源数据变化会使确认码失效。磁盘标记与摘要不是物理身份或运行可用性的证明，仍须人工核对实际盘。
+
+~~~sh
+ROOT=/Volumes/DevMac/DevDisk
+devdisk-manager ai-home migrate "$ROOT" codex
+devdisk-manager ai-home migrate "$ROOT" codex --confirm TOKEN
+devdisk-manager ai-home attach "$ROOT" codex --legacy
+devdisk-manager ai-home attach "$ROOT" codex --legacy --confirm TOKEN
+devdisk-manager ai-home return "$ROOT" codex
+devdisk-manager ai-home return "$ROOT" codex --confirm TOKEN
+~~~
+
+- migrate：将普通本机目录复制到当前平台 AI/工具/Home，复制前检查可用容量。首次复制必须使用不存在的目标；如果目标已存在，仅在整个内容摘要完全一致时允许复用。校验完成后把本机原件改名保存在同级随机编号的 .工具.backup-devdisk-*/Home，再创建链接。
+- attach：仅补建缺失的本机入口，不接受普通目录、已有链接或其他占用项。要求已登记盘上安全且非空的既有目录；--legacy 可选择旧 Mac AI/工具/Home。它不能证明现有 SSD 数据是最新或原来备份的正确副本，需人工确认。
+- return：只接受指向已登记盘固定目录的现有绝对链接。复制 SSD 当前数据到本机私有暂存目录并校验，不使用旧的本机备份代替新数据。然后将旧链接保留为 .工具.return-devdisk-*/PreviousLink，再切换到新的本机目录。SSD 数据始终保留。
+
+复制中发现嵌套链接、重解析点、特殊文件、不支持的文件名或源数据变化时停止，不会自动跳过数据。只保证普通文件内容、目录结构和校验摘要，不复制扩展属性、ACL、硬链接关系、资源叉或全部原权限。Unix 新建目录为 0700，文件为 0600（保留文件所有者执行位）；Windows 继承目录访问权限，需提前检查访问控制。Windows 建立符号链接取决于系统权限或开发者模式。操作依赖本机工具停止写入；DevDisk 锁只协调本程序，不能排除其他进程。预览和确认前均核对路径及摘要，仍不应在操作期间启动相关工具。
+
+若中途失败，保留带 .devdisk-ai-home-pending 的未完成副本；不会覆盖或自动清理。完成复制但入口切换失败时保留原件和恢复目录的 plan.json，程序尝试在入口仍缺失时恢复旧入口。若中断导致本机入口缺失，先检查打印的恢复目录、原始数据和 SSD，不要启动 AI CLI 或删除任何目录；需要人工选择恢复原件、重新连接已验证的数据或重新迁回。尚未提供任意链接的自动覆盖或不接盘时旧备份自动恢复。
+
+旧的未登记手工迁移盘仍可用 ai-links 只读检查；本节写操作要求有效 DevDisk 标记和当前平台布局，不会自动初始化已有数据的盘。

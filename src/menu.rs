@@ -237,7 +237,7 @@ pub fn run() -> Result<()> {
         println!("13 IDE 配置和插件   14 新盘只读检查     15 首次接盘向导");
         println!("16 拔插校验         17 AI 工具盘点       18 AI 配置快照       19 快照列表");
         println!("20 AI 恢复预览       21 AI 迁移链接检查    22 AI 单文件恢复");
-        println!("23 AI 本机回滚");
+        println!("23 AI 本机回滚       24 AI 主目录迁移与链接");
         println!(" 0 退出");
         let input = ask("请选择")?;
         if input == "0" {
@@ -271,6 +271,7 @@ pub fn run() -> Result<()> {
                     let snapshot = ask("输入快照 ID")?;
                     crate::ai::preview_restore(Path::new(&root), &snapshot)?;
                 }
+                "24" => crate::ai_links::actions::menu()?,
                 "21" => {
                     let root = ask("输入 DevDisk 绝对路径（可检查尚未连接的盘）")?;
                     let root = if root.is_empty() {

@@ -8,6 +8,8 @@ use std::{
     path::{Component, Path, PathBuf},
 };
 
+pub mod actions;
+
 const TOOLS: [(&str, &str, &str); 3] = [
     ("codex", ".codex", "Codex"),
     ("pi", ".pi", "Pi"),
