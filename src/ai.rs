@@ -1,5 +1,5 @@
-//! Read-only inventory of AI coding tools and their known configuration locations.
-//! This module never parses secrets, launches tools, or follows symlinks.
+//! Inventory and explicit config restore for AI coding tools.
+//! Configuration contents are never printed or executed by this module.
 use anyhow::{bail, ensure, Context, Result};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -594,7 +594,7 @@ pub fn preview_restore(root: &Path, id: &str) -> Result<()> {
         "snapshot platform does not match this host"
     );
     let snapshot_dir = crate::guard::checked(&base, Path::new(id))?;
-    let home = home()?;
+    let home = crate::storage_scan::home()?;
     let mut verified = 0usize;
     let mut create = 0usize;
     let mut replace = 0usize;
@@ -611,23 +611,21 @@ pub fn preview_restore(root: &Path, id: &str) -> Result<()> {
             skipped += 1;
             continue;
         }
-        let expected = file
-            .sha256
-            .as_deref()
-            .context("included file has no SHA-256")?;
-        let payload_relative = safe_payload_path(&file.stored_as, &file.tool)?;
-        let payload_path = crate::guard::checked(&snapshot_dir, &payload_relative)?;
-        let payload = crate::guard::small_file(&payload_path, 1024 * 1024)?;
-        let actual = format!("{:x}", Sha256::digest(&payload));
-        ensure!(
-            actual == expected,
-            "snapshot payload checksum mismatch: {}/{}",
-            file.tool,
-            file.kind
-        );
+        let payload = verified_payload(&snapshot_dir, file)?;
+        let actual = digest(Some(&payload));
         verified += 1;
 
-        let target = restore_target(&home, &file.tool, &file.kind)?;
+        let target = match checked_target(&home, &file.tool, &file.kind) {
+            Ok(target) => target,
+            Err(_) => {
+                println!(
+                    "阻止  {}/{}：本机配置目录缺失或不安全",
+                    file.tool, file.kind
+                );
+                skipped += 1;
+                continue;
+            }
+        };
         match fs::symlink_metadata(&target) {
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
                 println!("新建  {} -> {}", file.tool, target.display());
@@ -669,6 +667,243 @@ pub fn preview_restore(root: &Path, id: &str) -> Result<()> {
     );
     println!("本命令仅预览，不会创建目录、备份或修改本机文件。");
     Ok(())
+}
+
+const CONFIG_LIMIT: u64 = 1024 * 1024;
+const UNDO_LIMIT: u64 = 6 * CONFIG_LIMIT;
+const UNDO_DIR: &str = ".devdisk-ai-undo";
+
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RestoreUndo {
+    tool: String,
+    kind: String,
+    original: Option<Vec<u8>>,
+    expected: String,
+}
+
+fn digest(bytes: Option<&[u8]>) -> String {
+    bytes
+        .map(|bytes| format!("{:x}", Sha256::digest(bytes)))
+        .unwrap_or_else(|| "absent".to_owned())
+}
+
+fn checked_target(home: &Path, tool: &str, kind: &str) -> Result<PathBuf> {
+    let target = restore_target(home, tool, kind)?;
+    let relative = target.strip_prefix(home)?;
+    let parent = crate::guard::checked(home, relative.parent().context("missing parent")?)?;
+    crate::guard::directory(&parent)?;
+    Ok(target)
+}
+
+fn read_current(target: &Path) -> Result<Option<Vec<u8>>> {
+    match fs::symlink_metadata(target) {
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(error.into()),
+        Ok(_) => Ok(Some(crate::guard::small_file(target, CONFIG_LIMIT)?)),
+    }
+}
+
+fn verified_payload(snapshot_dir: &Path, file: &SnapshotFileView) -> Result<Vec<u8>> {
+    ensure!(
+        file.status == "included",
+        "file was not included in snapshot"
+    );
+    let target = restore_target(Path::new("."), &file.tool, &file.kind)?;
+    let filename = target.file_name().context("invalid target filename")?;
+    let relative = safe_payload_path(&file.stored_as, &file.tool)?;
+    ensure!(
+        relative.file_name() == Some(filename),
+        "snapshot payload filename does not match the selected configuration"
+    );
+    let path = crate::guard::checked(snapshot_dir, &relative)?;
+    let bytes = crate::guard::small_file(&path, CONFIG_LIMIT)?;
+    ensure!(
+        file.bytes == Some(bytes.len() as u64)
+            && file.sha256.as_deref() == Some(digest(Some(&bytes)).as_str()),
+        "snapshot payload hash or size mismatch"
+    );
+    ensure!(
+        std::str::from_utf8(&bytes).is_ok()
+            && !bytes.contains(&0)
+            && !contains_sensitive_marker(&bytes),
+        "snapshot payload contains invalid text or sensitive markers"
+    );
+    Ok(bytes)
+}
+
+fn undo_directory(home: &Path, create: bool) -> Result<PathBuf> {
+    let path = home.join(UNDO_DIR);
+    if create {
+        match fs::symlink_metadata(&path) {
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                #[cfg(unix)]
+                {
+                    use std::os::unix::fs::DirBuilderExt;
+                    fs::DirBuilder::new().mode(0o700).create(&path)?;
+                }
+                #[cfg(not(unix))]
+                fs::create_dir(&path)?;
+            }
+            Err(error) => return Err(error.into()),
+            Ok(_) => {}
+        }
+    }
+    crate::guard::directory(&path)
+}
+
+fn undo_path(directory: &Path, id: &str) -> Result<PathBuf> {
+    ensure!(
+        id.len() == 64 && id.bytes().all(|b| b.is_ascii_hexdigit()),
+        "invalid local undo ID"
+    );
+    Ok(directory.join(format!("{id}.json")))
+}
+
+fn save_undo(home: &Path, undo: &RestoreUndo) -> Result<String> {
+    let directory = undo_directory(home, true)?;
+    let data = serde_json::to_vec(undo)?;
+    let id = digest(Some(&data));
+    let path = undo_path(&directory, &id)?;
+    match fs::symlink_metadata(&path) {
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            crate::guard::new_file(&path, &data)?;
+        }
+        Err(error) => return Err(error.into()),
+        Ok(_) => {}
+    }
+    ensure!(
+        crate::guard::small_file(&path, UNDO_LIMIT)? == data,
+        "local undo verification failed"
+    );
+    Ok(id)
+}
+
+fn apply_restore(
+    home: &Path,
+    undo: RestoreUndo,
+    after: Option<&[u8]>,
+    confirm: bool,
+) -> Result<serde_json::Value> {
+    use std::io::Write;
+
+    let target = checked_target(home, &undo.tool, &undo.kind)?;
+    ensure!(undo.expected == digest(after), "invalid restore plan");
+    let before = undo.original.as_deref();
+    let mut report = serde_json::json!({
+        "target": target,
+        "before": digest(before),
+        "after": undo.expected,
+        "wouldChange": before != after,
+        "changed": false
+    });
+    if !confirm || before == after {
+        return Ok(report);
+    }
+    let unchanged = || -> Result<()> {
+        ensure!(
+            checked_target(home, &undo.tool, &undo.kind)? == target
+                && read_current(&target)?.as_deref() == before,
+            "local configuration changed; refusing to overwrite"
+        );
+        Ok(())
+    };
+    unchanged()?;
+    let id = save_undo(home, &undo)?;
+    eprintln!("本机回滚编号：{id}");
+    if let Some(bytes) = after {
+        let mut staged =
+            tempfile::NamedTempFile::new_in(target.parent().context("missing parent")?)?;
+        staged.write_all(bytes)?;
+        staged.as_file().sync_all()?;
+        unchanged()?;
+        if before.is_some() {
+            staged.persist(&target)?;
+        } else {
+            staged.persist_noclobber(&target)?;
+        }
+    } else {
+        unchanged()?;
+        fs::remove_file(&target)?;
+    }
+    ensure!(
+        read_current(&target)?.as_deref() == after,
+        "restore verification failed; local undo: {id}"
+    );
+    report["changed"] = serde_json::json!(true);
+    report["undo"] = serde_json::json!(id);
+    Ok(report)
+}
+
+/// Apply only the explicitly selected config file from a trusted snapshot.
+pub fn restore_selected(
+    root: &Path,
+    id: &str,
+    tool: &str,
+    kind: &str,
+    confirm: bool,
+) -> Result<()> {
+    let disk = crate::manifest::Disk::open(root)?;
+    let _lease = disk.lock(false)?;
+    let base = snapshot_base(root)?;
+    let snapshot = load_snapshot(&base, id)?;
+    ensure!(
+        snapshot.platform == host_profile()?,
+        "snapshot platform does not match this host"
+    );
+    let mut matches = snapshot
+        .files
+        .iter()
+        .filter(|file| file.tool == tool && file.kind == kind);
+    let file = matches
+        .next()
+        .context("configuration not found in snapshot")?;
+    ensure!(
+        matches.next().is_none(),
+        "duplicate configuration in snapshot"
+    );
+    let snapshot_dir = crate::guard::checked(&base, Path::new(id))?;
+    let payload = verified_payload(&snapshot_dir, file)?;
+    let home = crate::storage_scan::home()?;
+    let target = checked_target(&home, tool, kind)?;
+    let undo = RestoreUndo {
+        tool: tool.to_owned(),
+        kind: kind.to_owned(),
+        original: read_current(&target)?,
+        expected: digest(Some(&payload)),
+    };
+    crate::output::json(&apply_restore(&home, undo, Some(&payload), confirm)?)
+}
+
+/// Offline rollback refuses to clobber edits made since the restore.
+pub fn rollback_restore(id: &str, confirm: bool) -> Result<()> {
+    rollback_at(&crate::storage_scan::home()?, id, confirm)
+}
+
+fn rollback_at(home: &Path, id: &str, confirm: bool) -> Result<()> {
+    let directory = undo_directory(home, false)?;
+    let data = crate::guard::small_file(&undo_path(&directory, id)?, UNDO_LIMIT)?;
+    ensure!(digest(Some(&data)) == id, "local undo checksum mismatch");
+    let undo: RestoreUndo = serde_json::from_slice(&data)?;
+    ensure!(
+        undo.original
+            .as_ref()
+            .is_none_or(|bytes| bytes.len() as u64 <= CONFIG_LIMIT),
+        "oversized local undo payload"
+    );
+    let target = checked_target(home, &undo.tool, &undo.kind)?;
+    let current = read_current(&target)?;
+    ensure!(
+        digest(current.as_deref()) == undo.expected,
+        "local configuration changed since restore; refusing rollback"
+    );
+    let redo = RestoreUndo {
+        tool: undo.tool,
+        kind: undo.kind,
+        original: current,
+        expected: digest(undo.original.as_deref()),
+    };
+    crate::output::json(&apply_restore(home, redo, undo.original.as_deref(), confirm)?)
 }
 
 /// Compare two snapshot manifests by file status and SHA-256, without restoring files.
@@ -745,6 +980,92 @@ mod tests {
             home.join(".codex/config.toml")
         );
         assert!(restore_target(home, "unknown", "config").is_err());
+    }
+
+    #[test]
+    fn snapshot_payload_requires_matching_file_and_digest() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        fs::create_dir_all(root.join("files/codex")).unwrap();
+        let path = root.join("files/codex/config.toml");
+        let payload = b"model = \"example\"";
+        fs::write(&path, payload).unwrap();
+        let mut file = SnapshotFileView {
+            tool: "codex".into(),
+            kind: "config".into(),
+            stored_as: "files/codex/config.toml".into(),
+            status: "included".into(),
+            bytes: Some(payload.len() as u64),
+            sha256: Some(digest(Some(payload))),
+        };
+        assert_eq!(verified_payload(root, &file).unwrap(), payload);
+        fs::write(&path, b"tampered").unwrap();
+        assert!(verified_payload(root, &file).is_err());
+        let sensitive = b"api_key = \"secret\"";
+        fs::write(&path, sensitive).unwrap();
+        file.bytes = Some(sensitive.len() as u64);
+        file.sha256 = Some(digest(Some(sensitive)));
+        assert!(verified_payload(root, &file).is_err());
+        file.stored_as = "files/codex/wrong.toml".into();
+        assert!(verified_payload(root, &file).is_err());
+    }
+
+    #[test]
+    fn restore_and_rollback_preserve_local_edits() {
+        let tmp = tempfile::tempdir().unwrap();
+        let home = tmp.path();
+        fs::create_dir(home.join(".codex")).unwrap();
+        let path = home.join(".codex/config.toml");
+        fs::write(&path, b"before").unwrap();
+        let plan = || RestoreUndo {
+            tool: "codex".into(),
+            kind: "config".into(),
+            original: Some(b"before".to_vec()),
+            expected: digest(Some(b"after")),
+        };
+        let preview = apply_restore(home, plan(), Some(b"after"), false).unwrap();
+        assert_eq!(preview["changed"], false);
+        assert!(!home.join(UNDO_DIR).exists());
+        assert_eq!(fs::read(&path).unwrap(), b"before");
+        let report = apply_restore(home, plan(), Some(b"after"), true).unwrap();
+        let id = report["undo"].as_str().unwrap();
+        fs::write(&path, b"new edits").unwrap();
+        assert!(rollback_at(home, id, true).is_err());
+        assert_eq!(fs::read(&path).unwrap(), b"new edits");
+        fs::write(&path, b"after").unwrap();
+        rollback_at(home, id, false).unwrap();
+        assert_eq!(fs::read(&path).unwrap(), b"after");
+        rollback_at(home, id, true).unwrap();
+        assert_eq!(fs::read(&path).unwrap(), b"before");
+    }
+
+    #[test]
+    fn rollback_removes_only_a_newly_created_config() {
+        let tmp = tempfile::tempdir().unwrap();
+        let home = tmp.path();
+        fs::create_dir(home.join(".codex")).unwrap();
+        let undo = RestoreUndo {
+            tool: "codex".into(),
+            kind: "config".into(),
+            original: None,
+            expected: digest(Some(b"new")),
+        };
+        let report = apply_restore(home, undo, Some(b"new"), true).unwrap();
+        let path = home.join(".codex/config.toml");
+        assert_eq!(fs::read(&path).unwrap(), b"new");
+        rollback_at(home, report["undo"].as_str().unwrap(), true).unwrap();
+        assert!(!path.exists());
+    }
+
+    #[test]
+    fn restore_blocks_linked_config_directory() {
+        let tmp = tempfile::tempdir().unwrap();
+        let outside = tempfile::tempdir().unwrap();
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(outside.path(), tmp.path().join(".codex")).unwrap();
+        #[cfg(windows)]
+        std::os::windows::fs::symlink_dir(outside.path(), tmp.path().join(".codex")).unwrap();
+        assert!(checked_target(tmp.path(), "codex", "config").is_err());
     }
 
     #[test]

@@ -345,10 +345,30 @@ devdisk-manager ai-scan --json
 
 ## AI 配置快照（预览优先）
 
-`devdisk-manager ai-snapshots <DevDisk根目录>` 可列出已创建的有效快照及文件状态、大小和 SHA-256，不读取配置正文。使用 `devdisk-manager ai-diff <DevDisk根目录> <旧快照ID> <新快照ID>` 可比较两个快照的文件状态与 SHA-256，只输出新增、移除、变化和未变化，不修改本机配置。\n\n`devdisk-manager ai-snapshot <DevDisk根目录>` 默认只预览，不写入。确认后追加 `--confirm` 创建快照；交互菜单可选择 **18 AI 配置快照** 并二次确认；选择 **19 快照列表** 查看已创建的快照。
+`devdisk-manager ai-snapshots <DevDisk根目录>` 可列出已创建的有效快照及文件状态、大小和 SHA-256，不读取配置正文。使用 `devdisk-manager ai-diff <DevDisk根目录> <旧快照ID> <新快照ID>` 可比较两个快照的文件状态与 SHA-256，只输出新增、移除、变化和未变化，不修改本机配置。
+
+`devdisk-manager ai-snapshot <DevDisk根目录>` 默认只预览，不写入。确认后追加 `--confirm` 创建快照；交互菜单可选择 **18 AI 配置快照** 并二次确认；选择 **19 快照列表** 查看已创建的快照。
 
 
 `devdisk-manager ai-restore-preview <DevDisk根目录> <快照ID>` 会校验快照 manifest 与每个配置 payload 的 SHA-256，并将其与本机固定的已知配置目标逐项比较。输出新建、替换、不变或阻止状态；不会创建目录、备份或修改本机文件。该命令只支持当前主机平台的快照，不接受 manifest 提供的任意恢复路径。
 当前仅支持 macOS Apple Silicon、macOS Intel 和 Windows x64。快照只尝试收集 Pi、Codex CLI、Claude Code 的常见用户配置文件，每个文件限制 1 MiB。发现 API key、token、密码、授权头、私钥等敏感标记时，整个文件跳过，不做部分脱敏。无法检查、超大或符号链接路径也不会复制。
 
-快照写入当前平台目录的 `Imports/ai-snapshots`，包含文件清单、大小和 SHA-256。当前版本不备份 Skills、扩展、会话、登录态或密钥，也不提供恢复；请把它视为配置文件的受限备份实验功能，而不是完整迁移方案。敏感标记扫描是保守规则，不保证识别所有形式的凭据，创建前仍应检查本机配置内容。
+快照写入当前平台目录的 `Imports/ai-snapshots`，包含文件清单、大小和 SHA-256。当前版本不备份 Skills、扩展、会话、登录态或密钥；已支持受限的单文件配置恢复，详见下一节。这不是完整迁移方案。敏感标记扫描是保守规则，不保证识别所有形式的凭据，创建前仍应检查本机配置内容。
+
+
+## AI CLI 配置的单文件恢复
+
+使用可信的开发盘快照，仅选择明确需要的一份配置。先关闭目标 AI 工具，避免并发写入，并在本机检查快照内容；快照中的命令、MCP 定义或其他运行时行为可能在下次启动该工具时生效。DevDisk 不执行这些内容。
+
+~~~sh
+devdisk-manager ai-snapshots /Volumes/DevMac/DevDisk
+devdisk-manager ai-restore-preview /Volumes/DevMac/DevDisk ai-SNAPSHOT_ID
+devdisk-manager ai-restore /Volumes/DevMac/DevDisk ai-SNAPSHOT_ID codex config
+devdisk-manager ai-restore /Volumes/DevMac/DevDisk ai-SNAPSHOT_ID codex config --confirm
+devdisk-manager ai-rollback UNDO_ID
+devdisk-manager ai-rollback UNDO_ID --confirm
+~~~
+
+支持的选择为 codex/config、pi/settings、pi/mcp_config、claude_code/settings、claude_code/mcp_config。仅恢复同平台快照中已包含且摘要、大小和路径校验通过的文件。缺少本机配置父目录、目录或文件包含链接/重解析点、超过 1 MiB 或快照触发凭据标记检查时一律停止，不创建工具目录（请先在本机安装并初始化工具）。凭据标记检查不是完整的密钥检测，不要将敏感数据放到共享介质。
+
+默认仅预览摘要及路径，不打印内容。确认后先把原件保存在本机用户目录 .devdisk-ai-undo，输出回滚编号，再以同目录暂存文件替换目标并读回校验。备份可能包含本机凭据，不应上传或同步。回滚无需外置盘，也默认只预览；如果目标已被修改则拒绝覆盖。原文件不存在时，回滚只会删除摘要仍匹配的新增文件。当前不支持自动恢复链接迁移后的 AI 配置、运行时会话、历史、Skills 或插件。

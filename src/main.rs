@@ -56,6 +56,21 @@ enum Action {
     },
     /// Verify and preview restoring an AI configuration snapshot; never writes files
     AiRestorePreview { root: PathBuf, snapshot: String },
+    /// Preview or restore one selected file from a trusted AI snapshot
+    AiRestore {
+        root: PathBuf,
+        snapshot: String,
+        tool: String,
+        kind: String,
+        #[arg(long)]
+        confirm: bool,
+    },
+    /// Roll back a local AI configuration restore, including without the SSD
+    AiRollback {
+        undo: String,
+        #[arg(long)]
+        confirm: bool,
+    },
     /// IDE 配置快照、差异、离线回滚和插件管理
     Ide {
         #[command(subcommand)]
@@ -233,6 +248,14 @@ fn main() -> Result<()> {
         Action::AiSnapshots { root } => ai::list_snapshots(&root)?,
         Action::AiDiff { root, left, right } => ai::diff_snapshots(&root, &left, &right)?,
         Action::AiRestorePreview { root, snapshot } => ai::preview_restore(&root, &snapshot)?,
+        Action::AiRestore {
+            root,
+            snapshot,
+            tool,
+            kind,
+            confirm,
+        } => ai::restore_selected(&root, &snapshot, &tool, &kind, confirm)?,
+        Action::AiRollback { undo, confirm } => ai::rollback_restore(&undo, confirm)?,
         Action::AiScan { json } => {
             if json {
                 output::json(&ai::scan()?)?;
