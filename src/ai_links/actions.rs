@@ -489,7 +489,10 @@ fn return_home(
     let relative = candidate.path.strip_prefix(supplied_root)?;
     let source = inspect_target(&disk.root, &disk.root.join(relative))?
         .context("AI home on SSD is missing")?;
-    ensure!(!home.starts_with(&source), "local home is inside SSD source");
+    ensure!(
+        !home.starts_with(&source),
+        "local home is inside SSD source"
+    );
     let expected = tree(&source, false)?;
     require_space(home, &expected)?;
     let plan = Plan {
@@ -583,7 +586,9 @@ pub fn run(action: Action) -> Result<()> {
 
 pub fn menu() -> Result<()> {
     use crate::menu::{ask, select, yes};
-    println!("1 迁到 SSD（保留原件）  2 连接已有 SSD 数据（仅本机入口缺失）  3 迁回本机（保留 SSD）");
+    println!(
+        "1 迁到 SSD（保留原件）  2 连接已有 SSD 数据（仅本机入口缺失）  3 迁回本机（保留 SSD）"
+    );
     let operation = select(3)?;
     let root = PathBuf::from(ask("输入已登记的 DevDisk 绝对根目录")?);
     println!("1 Codex  2 Pi  3 Claude Code");
