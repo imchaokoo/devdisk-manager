@@ -1,8 +1,8 @@
 //! Read-only inventory of AI coding tools and their known configuration locations.
 //! This module never parses secrets, launches tools, or follows symlinks.
 use anyhow::{bail, ensure, Result};
-use sha2::{Digest, Sha256};
 use serde::Serialize;
+use sha2::{Digest, Sha256};
 use std::{
     env, fs,
     path::{Path, PathBuf},
@@ -288,7 +288,13 @@ pub fn snapshot(root: &Path, confirm: bool) -> Result<()> {
                     tool,
                     kind,
                     source: home.join(relative_path),
-                    stored_as: format!("files/{tool}/{}", relative_path.file_name().unwrap_or_default().to_string_lossy()),
+                    stored_as: format!(
+                        "files/{tool}/{}",
+                        relative_path
+                            .file_name()
+                            .unwrap_or_default()
+                            .to_string_lossy()
+                    ),
                     status: "missing",
                     bytes: None,
                     sha256: None,
@@ -386,7 +392,9 @@ pub fn snapshot(root: &Path, confirm: bool) -> Result<()> {
         if !tool_dir.exists() {
             fs::create_dir(&tool_dir)?;
         }
-        let filename = Path::new(&record.stored_as).file_name().context("invalid snapshot filename")?;
+        let filename = Path::new(&record.stored_as)
+            .file_name()
+            .context("invalid snapshot filename")?;
         crate::guard::new_file(&tool_dir.join(filename), bytes)?;
     }
     let manifest = SnapshotManifest {
@@ -413,7 +421,9 @@ mod tests {
     fn credential_markers_cause_whole_file_to_be_skipped() {
         assert!(contains_sensitive_marker(br#"{"api_key":"example"}"#));
         assert!(contains_sensitive_marker(b"authorization: Bearer example"));
-        assert!(!contains_sensitive_marker(br#"{\"model\":\"example-model\"}"#));
+        assert!(!contains_sensitive_marker(
+            br#"{\"model\":\"example-model\"}"#
+        ));
     }
 
     #[test]
