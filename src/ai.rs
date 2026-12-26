@@ -440,75 +440,6 @@ pub fn snapshot(root: &Path, confirm: bool) -> Result<()> {
     Ok(())
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use std::time::{SystemTime, UNIX_EPOCH};
-
-    #[test]
-    fn credential_markers_cause_whole_file_to_be_skipped() {
-        assert!(contains_sensitive_marker(br#"{"api_key":"example"}"#));
-        assert!(contains_sensitive_marker(b"authorization: Bearer example"));
-        assert!(!contains_sensitive_marker(
-            br#"{\"model\":\"example-model\"}"#
-        ));
-    }
-
-    #[test]
-    fn snapshot_payload_paths_reject_traversal_and_wrong_tool() {
-        assert!(safe_payload_path("files/pi/settings.json", "pi").is_ok());
-        assert!(safe_payload_path("files/pi/../settings.json", "pi").is_err());
-        assert!(safe_payload_path("files/codex/config.toml", "pi").is_err());
-        assert!(safe_payload_path("files/pi/..\\settings.json", "pi").is_err());
-        assert!(safe_payload_path("../files/pi/settings.json", "pi").is_err());
-    }
-
-    #[test]
-    fn restore_targets_are_fixed_to_known_config_files() {
-        let home = Path::new("/tmp/home");
-        assert_eq!(
-            restore_target(home, "codex", "config").unwrap(),
-            home.join(".codex/config.toml")
-        );
-        assert!(restore_target(home, "unknown", "config").is_err());
-    }
-
-    #[test]
-    fn inventory_reports_missing_paths_without_creating_them() {
-        let root = std::env::temp_dir().join(format!(
-            "devdisk-ai-scan-{}",
-            SystemTime::now()
-                .duration_since(UNIX_EPOCH)
-                .unwrap()
-                .as_nanos()
-        ));
-        let file = inspect_file("config", root.join("config.toml"));
-        assert_eq!(file.status, "missing");
-        assert!(!root.exists());
-    }
-
-    #[test]
-    fn inventory_does_not_follow_symlinks() {
-        let root = std::env::temp_dir().join(format!(
-            "devdisk-ai-link-{}",
-            SystemTime::now()
-                .duration_since(UNIX_EPOCH)
-                .unwrap()
-                .as_nanos()
-        ));
-        fs::create_dir_all(&root).unwrap();
-        let target = root.join("target");
-        fs::write(&target, "secret").unwrap();
-        let link = root.join("link");
-        #[cfg(unix)]
-        std::os::unix::fs::symlink(&target, &link).unwrap();
-        #[cfg(windows)]
-        std::os::windows::fs::symlink_file(&target, &link).unwrap();
-        let file = inspect_file("config", link);
-        assert_eq!(file.status, "symlink_skipped");
-        let _ = fs::remove_dir_all(root);
-    }
-}
 
 #[derive(Debug, Deserialize)]
 struct SnapshotManifestView {
@@ -782,4 +713,74 @@ pub fn diff_snapshots(root: &Path, left_id: &str, right_id: &str) -> Result<()> 
         println!("{status:<8} {key:<32} {sizes}");
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    #[test]
+    fn credential_markers_cause_whole_file_to_be_skipped() {
+        assert!(contains_sensitive_marker(br#"{"api_key":"example"}"#));
+        assert!(contains_sensitive_marker(b"authorization: Bearer example"));
+        assert!(!contains_sensitive_marker(
+            br#"{\"model\":\"example-model\"}"#
+        ));
+    }
+
+    #[test]
+    fn snapshot_payload_paths_reject_traversal_and_wrong_tool() {
+        assert!(safe_payload_path("files/pi/settings.json", "pi").is_ok());
+        assert!(safe_payload_path("files/pi/../settings.json", "pi").is_err());
+        assert!(safe_payload_path("files/codex/config.toml", "pi").is_err());
+        assert!(safe_payload_path("files/pi/..\\settings.json", "pi").is_err());
+        assert!(safe_payload_path("../files/pi/settings.json", "pi").is_err());
+    }
+
+    #[test]
+    fn restore_targets_are_fixed_to_known_config_files() {
+        let home = Path::new("/tmp/home");
+        assert_eq!(
+            restore_target(home, "codex", "config").unwrap(),
+            home.join(".codex/config.toml")
+        );
+        assert!(restore_target(home, "unknown", "config").is_err());
+    }
+
+    #[test]
+    fn inventory_reports_missing_paths_without_creating_them() {
+        let root = std::env::temp_dir().join(format!(
+            "devdisk-ai-scan-{}",
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let file = inspect_file("config", root.join("config.toml"));
+        assert_eq!(file.status, "missing");
+        assert!(!root.exists());
+    }
+
+    #[test]
+    fn inventory_does_not_follow_symlinks() {
+        let root = std::env::temp_dir().join(format!(
+            "devdisk-ai-link-{}",
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        fs::create_dir_all(&root).unwrap();
+        let target = root.join("target");
+        fs::write(&target, "secret").unwrap();
+        let link = root.join("link");
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(&target, &link).unwrap();
+        #[cfg(windows)]
+        std::os::windows::fs::symlink_file(&target, &link).unwrap();
+        let file = inspect_file("config", link);
+        assert_eq!(file.status, "symlink_skipped");
+        let _ = fs::remove_dir_all(root);
+    }
 }
