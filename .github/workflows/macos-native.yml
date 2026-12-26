@@ -6,7 +6,12 @@ on:
     branches: ["feat/**", "ci/**"]
     paths:
       - ".github/workflows/macos-native.yml"
-      - "scripts/*.command"
+      - "scripts/**"
+      - "src/**"
+      - "tests/**"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "docs/trial-preview-2.md"
 
 permissions:
   contents: read
@@ -43,8 +48,11 @@ jobs:
           codesign --force --sign - DevDisk/devdisk-manager
           codesign --verify --strict DevDisk/devdisk-manager
           cp scripts/*.command scripts/README.txt LICENSE DevDisk/
+          cp docs/trial-preview-2.md DevDisk/TRIAL.md
           chmod +x DevDisk/*.command DevDisk/devdisk-manager
           ./DevDisk/devdisk-manager --version
+          ./DevDisk/devdisk-manager self-test
+          ./DevDisk/devdisk-manager mcp-scan --directory "$RUNNER_TEMP"
           ./DevDisk/devdisk-manager simulate --root "$RUNNER_TEMP/DevDisk-test"
           ./DevDisk/devdisk-manager validate "$RUNNER_TEMP/DevDisk-test"
           (cd DevDisk && shasum -a 256 devdisk-manager > SHA256.txt)

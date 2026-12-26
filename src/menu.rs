@@ -238,7 +238,7 @@ pub fn run() -> Result<()> {
         println!("16 拔插校验         17 AI 工具盘点       18 AI 配置快照       19 快照列表");
         println!("20 AI 恢复预览       21 AI 迁移链接检查    22 AI 单文件恢复");
         println!("23 AI 本机回滚       24 AI 主目录迁移与链接");
-        println!("25 Skills 管理");
+        println!("25 Skills 管理       26 MCP 配置检查");
         println!(" 0 退出");
         let input = ask("请选择")?;
         if input == "0" {
@@ -274,6 +274,11 @@ pub fn run() -> Result<()> {
                 }
                 "24" => crate::ai_links::actions::menu()?,
                 "25" => crate::ai_links::skills::menu()?,
+                "26" => {
+                    let directory = ask("配置根目录（回车检查当前用户主目录）")?;
+                    let path = (!directory.is_empty()).then(|| Path::new(&directory));
+                    crate::mcp::run(path)?;
+                }
                 "21" => {
                     let root = ask("输入 DevDisk 绝对路径（可检查尚未连接的盘）")?;
                     let root = if root.is_empty() {

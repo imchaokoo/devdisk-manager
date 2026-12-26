@@ -1,8 +1,10 @@
 # DevDisk Manager
 
-一块 SSD 在 Apple Silicon Mac、Intel Mac 和 Windows 11 x64 之间切换开发。0.6.0-preview.1 是 Rust 命令行预览版，带中文交互菜单。默认保留原件，首次使用可以先跑模拟盘。
+一块 SSD 在 Apple Silicon Mac、Intel Mac 和 Windows 11 x64 之间切换开发。0.6.0-preview.2 是 Rust 命令行预览版，带中文交互菜单。默认保留原件，首次使用可以先跑模拟盘。
 
 [Windows 和 Linux 检查](https://github.com/imchaokoo/devdisk-manager/actions/workflows/rust-ci.yml) · [Mac 原生检查和通用包](https://github.com/imchaokoo/devdisk-manager/actions/workflows/macos-native.yml) · [迁移与恢复指南](docs/usage.md)
+
+[明日试用清单](docs/trial-preview-2.md) · [MCP 盘点范围](docs/mcp-inventory.md)
 
 ## 快速试用
 
@@ -45,6 +47,8 @@ devdisk-manager ai-links /Volumes/DevMac/DevDisk
 菜单 **24** 支持单个 AI 工具的完整主目录迁移、连接已有数据和迁回本机。默认预览并生成绑定源数据摘要的确认码，写入前必须退出工具。仅支持已登记、可信的开发盘。完整主目录可能包含密钥和会话，务必使用仅本人可访问的盘；原始数据始终保留。菜单 24 也支持在 SSD 缺失时预览并恢复明确选择的本机历史备份。详见 [AI 主目录迁移](docs/usage.md#ai-主目录迁移与恢复)。
 
 菜单 **25** 支持三种 AI 工具常见用户 Skills 目录的盘点、单独导出到盘上版本库及指定版本安装。按内容摘要保存新版本，不覆盖已有本机 Skill，也不运行脚本。详见 [Skills 版本库](docs/usage.md#skills-版本库)。
+
+菜单 **26 MCP 配置检查** 可检查默认用户目录或指定配置根目录，只输出结构问题和传输方式，不输出配置值。目前仅支持顶层 `mcpServers` JSON；不包含 Codex TOML 或 MCP 服务运行测试。
 
 ## SDK 多版本
 
