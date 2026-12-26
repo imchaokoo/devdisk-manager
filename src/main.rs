@@ -48,6 +48,8 @@ enum Action {
     },
     /// List validated AI configuration snapshots on a DevDisk
     AiSnapshots { root: PathBuf },
+    /// Compare two AI snapshot manifests without changing local files
+    AiDiff { root: PathBuf, left: String, right: String },
     /// IDE 配置快照、差异、离线回滚和插件管理
     Ide {
         #[command(subcommand)]
@@ -223,6 +225,7 @@ fn main() -> Result<()> {
     {
         Action::AiSnapshot { root, confirm } => ai::snapshot(&root, confirm)?,
         Action::AiSnapshots { root } => ai::list_snapshots(&root)?,
+        Action::AiDiff { root, left, right } => ai::diff_snapshots(&root, &left, &right)?,
         Action::AiScan { json } => {
             if json {
                 output::json(&ai::scan()?)?;
