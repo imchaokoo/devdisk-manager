@@ -546,3 +546,62 @@ pub fn list_snapshots(root: &Path) -> Result<()> {
     }
     Ok(())
 }
+
+
+fn snapshot_base(root: &Path) -> Result<PathBuf> {
+    let disk = crate::manifest::Disk::open(root)?;
+    let profile = disk.profile(host_profile()?)?;
+    let imports = crate::guard::checked(&profile, Path::new("Imports"))?;
+    let base = imports.join("ai-snapshots");
+    let meta = fs::symlink_metadata(&base)?;
+    ensure!(
+        !crate::guard::linked(&meta) && meta.is_dir(),
+        "snapshot directory is not a real directory"
+    );
+    Ok(base)
+}
+
+fn load_snapshot(base: &Path, id: &str) -> Result<SnapshotManifestView> {
+    ensure!(
+        id.starts_with("ai-")
+            && id.len() <= 64
+            && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-'),
+        "invalid snapshot ID"
+    );
+    let dir = crate::guard::checked(base, Path::new(id))?;
+    let bytes = crate::guard::small_file(&dir.join("manifest.json"), 2 * 1024 * 1024)?;
+    Ok(serde_json::from_slice(&bytes)?)
+}
+
+/// Compare two snapshot manifests by file status and SHA-256, without restoring files.
+pub fn diff_snapshots(root: &Path, left_id: &str, right_id: &str) -> Result<()> {
+    let base = snapshot_base(root)?;
+    let left = load_snapshot(&base, left_id)?;
+    let right = load_snapshot(&base, right_id)?;
+    let mut keys = std::collections::BTreeSet::new();
+    for file in &left.files {
+        keys.insert(format!("{}/{}", file.tool, file.kind));
+    }
+    for file in &right.files {
+        keys.insert(format!("{}/{}", file.tool, file.kind));
+    }
+    println!("{}  ->  {}", left.snapshot_id, right.snapshot_id);
+    for key in keys {
+        let a = left.files.iter().find(|f| format!("{}/{}", f.tool, f.kind) == key);
+        let b = right.files.iter().find(|f| format!("{}/{}", f.tool, f.kind) == key);
+        let status = match (a, b) {
+            (None, Some(_)) => "新增",
+            (Some(_), None) => "移除",
+            (Some(a), Some(b)) if a.status != b.status || a.sha256 != b.sha256 => "变化",
+            (Some(_), Some(_)) => "未变化",
+            (None, None) => continue,
+        };
+        let sizes = format!(
+            "{} -> {} bytes",
+            a.and_then(|f| f.bytes).map(|n| n.to_string()).unwrap_or_else(|| "-".into()),
+            b.and_then(|f| f.bytes).map(|n| n.to_string()).unwrap_or_else(|| "-".into())
+        );
+        println!("{status:<8} {key:<32} {sizes}");
+    }
+    Ok(())
+}
