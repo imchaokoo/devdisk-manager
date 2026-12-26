@@ -2,7 +2,10 @@
 //! This module never parses secrets, launches tools, or follows symlinks.
 use anyhow::Result;
 use serde::Serialize;
-use std::{env, fs, path::{Path, PathBuf}};
+use std::{
+    env, fs,
+    path::{Path, PathBuf},
+};
 
 #[derive(Debug, Serialize)]
 struct Entry {
@@ -31,19 +34,34 @@ struct DirectoryEntry {
 fn inspect_file(kind: &'static str, path: PathBuf) -> FileEntry {
     match fs::symlink_metadata(&path) {
         Ok(meta) if meta.file_type().is_symlink() => FileEntry {
-            kind, path, status: "symlink_skipped", bytes: None,
+            kind,
+            path,
+            status: "symlink_skipped",
+            bytes: None,
         },
         Ok(meta) if meta.is_file() => FileEntry {
-            kind, path, status: "present", bytes: Some(meta.len()),
+            kind,
+            path,
+            status: "present",
+            bytes: Some(meta.len()),
         },
         Ok(_) => FileEntry {
-            kind, path, status: "not_a_file", bytes: None,
+            kind,
+            path,
+            status: "not_a_file",
+            bytes: None,
         },
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => FileEntry {
-            kind, path, status: "missing", bytes: None,
+            kind,
+            path,
+            status: "missing",
+            bytes: None,
         },
         Err(_) => FileEntry {
-            kind, path, status: "unreadable", bytes: None,
+            kind,
+            path,
+            status: "unreadable",
+            bytes: None,
         },
     }
 }
@@ -51,17 +69,40 @@ fn inspect_file(kind: &'static str, path: PathBuf) -> FileEntry {
 fn inspect_dir(kind: &'static str, path: PathBuf) -> DirectoryEntry {
     match fs::symlink_metadata(&path) {
         Ok(meta) if meta.file_type().is_symlink() => DirectoryEntry {
-            kind, path, status: "symlink_skipped", entries: None,
+            kind,
+            path,
+            status: "symlink_skipped",
+            entries: None,
         },
         Ok(meta) if meta.is_dir() => {
-            let count = fs::read_dir(&path).ok().map(|it| it.filter_map(|entry| entry.ok()).count());
-            DirectoryEntry { kind, path, status: "present", entries: count }
+            let count = fs::read_dir(&path)
+                .ok()
+                .map(|it| it.filter_map(|entry| entry.ok()).count());
+            DirectoryEntry {
+                kind,
+                path,
+                status: "present",
+                entries: count,
+            }
         }
-        Ok(_) => DirectoryEntry { kind, path, status: "not_a_directory", entries: None },
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => DirectoryEntry {
-            kind, path, status: "missing", entries: None,
+        Ok(_) => DirectoryEntry {
+            kind,
+            path,
+            status: "not_a_directory",
+            entries: None,
         },
-        Err(_) => DirectoryEntry { kind, path, status: "unreadable", entries: None },
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => DirectoryEntry {
+            kind,
+            path,
+            status: "missing",
+            entries: None,
+        },
+        Err(_) => DirectoryEntry {
+            kind,
+            path,
+            status: "unreadable",
+            entries: None,
+        },
     }
 }
 
@@ -77,13 +118,22 @@ fn entry(
     config_paths: Vec<(&'static str, PathBuf)>,
     dirs: Vec<(&'static str, PathBuf)>,
 ) -> Entry {
-    let config_files: Vec<_> = config_paths.into_iter()
-        .map(|(kind, path)| inspect_file(kind, path)).collect();
-    let asset_directories: Vec<_> = dirs.into_iter()
-        .map(|(kind, path)| inspect_dir(kind, path)).collect();
+    let config_files: Vec<_> = config_paths
+        .into_iter()
+        .map(|(kind, path)| inspect_file(kind, path))
+        .collect();
+    let asset_directories: Vec<_> = dirs
+        .into_iter()
+        .map(|(kind, path)| inspect_dir(kind, path))
+        .collect();
     let installed = config_files.iter().any(|f| f.status == "present")
         || asset_directories.iter().any(|d| d.status == "present");
-    Entry { tool, installed, config_files, asset_directories }
+    Entry {
+        tool,
+        installed,
+        config_files,
+        asset_directories,
+    }
 }
 
 /// Inventory known paths only. No config contents or environment values are read.
@@ -97,25 +147,33 @@ pub fn scan() -> Result<Vec<Entry>> {
     let claude_skills = claude.join("skills");
 
     let entries = vec![
-        entry("pi", vec![
-            ("settings", pi.join("settings.json")),
-            ("mcp_config", pi.join("mcp.json")),
-        ], vec![
-            ("extensions", pi.join("extensions")),
-            ("skills", pi_skills),
-        ]),
-        entry("codex", vec![
-            ("config", codex.join("config.toml")),
-        ], vec![
-            ("skills", codex_skills),
-        ]),
-        entry("claude_code", vec![
-            ("settings", claude.join("settings.json")),
-            ("mcp_config", claude.join("mcp.json")),
-        ], vec![
-            ("skills", claude_skills),
-            ("commands", claude.join("commands")),
-        ]),
+        entry(
+            "pi",
+            vec![
+                ("settings", pi.join("settings.json")),
+                ("mcp_config", pi.join("mcp.json")),
+            ],
+            vec![
+                ("extensions", pi.join("extensions")),
+                ("skills", pi_skills),
+            ],
+        ),
+        entry(
+            "codex",
+            vec![("config", codex.join("config.toml"))],
+            vec![("skills", codex_skills)],
+        ),
+        entry(
+            "claude_code",
+            vec![
+                ("settings", claude.join("settings.json")),
+                ("mcp_config", claude.join("mcp.json")),
+            ],
+            vec![
+                ("skills", claude_skills),
+                ("commands", claude.join("commands")),
+            ],
+        ),
     ];
     Ok(entries)
 }
@@ -129,7 +187,10 @@ mod tests {
     fn inventory_reports_missing_paths_without_creating_them() {
         let root = std::env::temp_dir().join(format!(
             "devdisk-ai-scan-{}",
-            SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos()
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
         ));
         let file = inspect_file("config", root.join("config.toml"));
         assert_eq!(file.status, "missing");
@@ -140,7 +201,10 @@ mod tests {
     fn inventory_does_not_follow_symlinks() {
         let root = std::env::temp_dir().join(format!(
             "devdisk-ai-link-{}",
-            SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos()
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
         ));
         fs::create_dir_all(&root).unwrap();
         let target = root.join("target");
