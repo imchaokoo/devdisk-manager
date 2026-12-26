@@ -161,17 +161,23 @@ fn candidates(root: &RootInfo, profile: &str, folder: &str) -> Result<Vec<Candid
         .collect())
 }
 
+fn same_absolute_path(left: &Path, right: &Path) -> bool {
+    left.is_absolute()
+        && right.is_absolute()
+        && crate::session::exported(left) == crate::session::exported(right)
+}
+
 fn matches_candidate(root: &RootInfo, candidate: &Candidate, target: &Path) -> bool {
     if !target.is_absolute() {
         return false;
     }
     // Compare literal absolute paths; never canonicalize arbitrary links.
-    target == candidate.path.as_path()
+    same_absolute_path(target, &candidate.path)
         || root.canonical.as_ref().is_some_and(|base| {
             candidate
                 .path
                 .strip_prefix(&root.path)
-                .is_ok_and(|relative| target == base.join(relative).as_path())
+                .is_ok_and(|relative| same_absolute_path(target, &base.join(relative)))
         })
 }
 
@@ -335,6 +341,19 @@ mod tests {
         std::os::unix::fs::symlink(source, destination).unwrap();
         #[cfg(windows)]
         std::os::windows::fs::symlink_dir(source, destination).unwrap();
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn ordinary_and_verbatim_windows_paths_match() {
+        assert!(same_absolute_path(
+            Path::new(r"C:\DevDisk\AI\Codex\Home"),
+            Path::new(r"\\?\C:\DevDisk\AI\Codex\Home")
+        ));
+        assert!(!same_absolute_path(
+            Path::new(r"C:\DevDisk\AI\Pi\Home"),
+            Path::new(r"\\?\C:\DevDisk\AI\Codex\Home")
+        ));
     }
 
     #[test]

@@ -248,10 +248,10 @@ fn create_link(target: &Path, local: &Path) -> Result<()> {
     #[cfg(unix)]
     std::os::unix::fs::symlink(target, local)?;
     #[cfg(windows)]
-    std::os::windows::fs::symlink_dir(target, local)?;
+    std::os::windows::fs::symlink_dir(crate::session::exported(target), local)?;
     let actual = fs::read_link(local)?;
     ensure!(
-        actual.as_path() == target || actual == guard::directory(target)?,
+        super::same_absolute_path(&actual, target) && same_file::is_same_file(local, target)?,
         "created link differs from planned target"
     );
     Ok(())
