@@ -8,6 +8,7 @@ mod eject;
 mod guard;
 mod ide;
 mod manifest;
+mod mcp;
 mod menu;
 mod migration;
 mod migration_plan;
@@ -53,6 +54,12 @@ enum Action {
     AiHome {
         #[command(subcommand)]
         action: ai_links::actions::Action,
+    },
+    /// 只读检查已知 JSON MCP 配置，隐藏全部配置值；不验证运行时兼容性
+    McpScan {
+        /// 指定配置目录；默认当前用户主目录
+        #[arg(long)]
+        directory: Option<PathBuf>,
     },
     /// Skills 清单、版本库、导出与安装
     Skills {
@@ -269,6 +276,7 @@ fn main() -> Result<()> {
             json,
         } => ai_links::run(&root, profile.as_deref(), json)?,
         Action::AiHome { action } => ai_links::actions::run(action)?,
+        Action::McpScan { directory } => mcp::run(directory.as_deref())?,
         Action::Skills { action } => ai_links::skills::run(action)?,
         Action::AiSnapshot { root, confirm } => ai::snapshot(&root, confirm)?,
         Action::AiSnapshots { root } => ai::list_snapshots(&root)?,
