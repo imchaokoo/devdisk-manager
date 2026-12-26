@@ -440,7 +440,6 @@ pub fn snapshot(root: &Path, confirm: bool) -> Result<()> {
     Ok(())
 }
 
-
 #[derive(Debug, Deserialize)]
 struct SnapshotManifestView {
     schema_version: u32,
