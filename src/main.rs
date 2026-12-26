@@ -229,11 +229,7 @@ fn main() -> Result<()> {
     {
         Action::AiSnapshot { root, confirm } => ai::snapshot(&root, confirm)?,
         Action::AiSnapshots { root } => ai::list_snapshots(&root)?,
-        Action::AiDiff {
-            root,
-            left,
-            right,
-        } => ai::diff_snapshots(&root, &left, &right)?,
+        Action::AiDiff { root, left, right } => ai::diff_snapshots(&root, &left, &right)?,
         Action::AiScan { json } => {
             if json {
                 output::json(&ai::scan()?)?;
