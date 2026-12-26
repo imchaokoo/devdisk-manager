@@ -210,18 +210,8 @@ fn main() -> Result<()> {
         .action
         .unwrap_or(Action::Doctor { json: false })
     {
-        Action::AiScan { json } => {
-            let inventory = ai::scan()?;
-            if json { return output::json(&inventory); }
-            for item in inventory {
-                println!("{}: {}", item.tool, if item.installed { "发现配置或资产" } else { "未发现" });
-                for file in item.config_files {
-                    println!("  文件 [{:>15}] {}", file.status, file.path.display());
-                }
-                for dir in item.asset_directories {
-                    println!("  目录 [{:>15}] {} ({})", dir.status, dir.path.display(), dir.entries.map_or_else(|| "-".into(), |n| n.to_string()));
-                }
-            }
+        Action::AiScan { json: _ } => {
+            output::json(&ai::scan()?)?;
         }
         Action::Ide { action } => ide::run(action)?,
         Action::Config { action } => config::run(action)?,
