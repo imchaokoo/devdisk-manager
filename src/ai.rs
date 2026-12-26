@@ -455,6 +455,25 @@ mod tests {
     }
 
     #[test]
+    fn snapshot_payload_paths_reject_traversal_and_wrong_tool() {
+        assert!(safe_payload_path("files/pi/settings.json", "pi").is_ok());
+        assert!(safe_payload_path("files/pi/../settings.json", "pi").is_err());
+        assert!(safe_payload_path("files/codex/config.toml", "pi").is_err());
+        assert!(safe_payload_path("files/pi/..\\settings.json", "pi").is_err());
+        assert!(safe_payload_path("../files/pi/settings.json", "pi").is_err());
+    }
+
+    #[test]
+    fn restore_targets_are_fixed_to_known_config_files() {
+        let home = Path::new("/tmp/home");
+        assert_eq!(
+            restore_target(home, "codex", "config").unwrap(),
+            home.join(".codex/config.toml")
+        );
+        assert!(restore_target(home, "unknown", "config").is_err());
+    }
+
+    #[test]
     fn inventory_reports_missing_paths_without_creating_them() {
         let root = std::env::temp_dir().join(format!(
             "devdisk-ai-scan-{}",
@@ -493,6 +512,7 @@ mod tests {
 
 #[derive(Debug, Deserialize)]
 struct SnapshotManifestView {
+    schema_version: u32,
     snapshot_id: String,
     platform: String,
     created_unix_ms: u128,
@@ -503,6 +523,7 @@ struct SnapshotManifestView {
 struct SnapshotFileView {
     tool: String,
     kind: String,
+    stored_as: String,
     status: String,
     bytes: Option<u64>,
     sha256: Option<String>,
@@ -594,7 +615,116 @@ fn load_snapshot(base: &Path, id: &str) -> Result<SnapshotManifestView> {
     );
     let dir = crate::guard::checked(base, Path::new(id))?;
     let bytes = crate::guard::small_file(&dir.join("manifest.json"), 2 * 1024 * 1024)?;
-    Ok(serde_json::from_slice(&bytes)?)
+    let manifest: SnapshotManifestView = serde_json::from_slice(&bytes)?;
+    ensure!(manifest.schema_version == 1, "unsupported snapshot schema version");
+    ensure!(manifest.snapshot_id == id, "snapshot manifest ID does not match directory");
+    Ok(manifest)
+}
+
+fn safe_payload_path(stored_as: &str, tool: &str) -> Result<PathBuf> {
+    let parts: Vec<_> = stored_as.split('/').collect();
+    ensure!(
+        parts.len() == 3
+            && parts[0] == "files"
+            && parts[1] == tool
+            && !parts[2].is_empty()
+            && parts[2] != "."
+            && parts[2] != ".."
+            && !parts[2].contains('\\')
+            && !parts[2].contains(':'),
+        "unsafe snapshot payload path"
+    );
+    Ok(PathBuf::from(stored_as))
+}
+
+fn restore_target(home: &Path, tool: &str, kind: &str) -> Result<PathBuf> {
+    let relative = match (tool, kind) {
+        ("pi", "settings") => ".pi/agent/settings.json",
+        ("pi", "mcp_config") => ".pi/agent/mcp.json",
+        ("codex", "config") => ".codex/config.toml",
+        ("claude_code", "settings") => ".claude/settings.json",
+        ("claude_code", "mcp_config") => ".claude/mcp.json",
+        _ => bail!("unsupported AI config entry: {tool}/{kind}"),
+    };
+    Ok(home.join(relative))
+}
+
+/// Verify snapshot payloads and show the exact local targets without writing anything.
+pub fn preview_restore(root: &Path, id: &str) -> Result<()> {
+    let base = snapshot_base(root)?;
+    let snapshot = load_snapshot(&base, id)?;
+    ensure!(
+        snapshot.platform == host_profile()?,
+        "snapshot platform does not match this host"
+    );
+    let snapshot_dir = crate::guard::checked(&base, Path::new(id))?;
+    let home = home()?;
+    let mut verified = 0usize;
+    let mut create = 0usize;
+    let mut replace = 0usize;
+    let mut unchanged = 0usize;
+    let mut skipped = 0usize;
+
+    println!("AI 配置恢复预览：{}", snapshot.snapshot_id);
+    for file in &snapshot.files {
+        if file.status != "included" {
+            println!("跳过  {}/{}：快照状态为 {}", file.tool, file.kind, file.status);
+            skipped += 1;
+            continue;
+        }
+        let expected = file.sha256.as_deref().context("included file has no SHA-256")?;
+        let payload_relative = safe_payload_path(&file.stored_as, &file.tool)?;
+        let payload_path = crate::guard::checked(&snapshot_dir, &payload_relative)?;
+        let payload = crate::guard::small_file(&payload_path, 1024 * 1024)?;
+        let actual = format!("{:x}", Sha256::digest(&payload));
+        ensure!(
+            actual == expected,
+            "snapshot payload checksum mismatch: {}/{}",
+            file.tool,
+            file.kind
+        );
+        verified += 1;
+
+        let target = restore_target(&home, &file.tool, &file.kind)?;
+        match fs::symlink_metadata(&target) {
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                println!("新建  {} -> {}", file.tool, target.display());
+                create += 1;
+            }
+            Err(error) => return Err(error.into()),
+            Ok(meta) if crate::guard::linked(&meta) => {
+                println!("阻止  {}：目标是符号链接 {}", file.tool, target.display());
+                skipped += 1;
+            }
+            Ok(meta) if meta.is_file() => {
+                match crate::guard::small_file(&target, 1024 * 1024) {
+                    Ok(current) => {
+                        let current_hash = format!("{:x}", Sha256::digest(&current));
+                        if current_hash == actual {
+                            println!("不变  {} -> {}", file.tool, target.display());
+                            unchanged += 1;
+                        } else {
+                            println!("替换  {} -> {}（恢复前必须备份本机原件）", file.tool, target.display());
+                            replace += 1;
+                        }
+                    }
+                    Err(_) => {
+                        println!("阻止  {}：目标不可读取或超过 1 MiB", target.display());
+                        skipped += 1;
+                    }
+                }
+            }
+            Ok(_) => {
+                println!("阻止  {}：目标不是普通文件", target.display());
+                skipped += 1;
+            }
+        }
+    }
+    println!(
+        "校验通过：{verified} · 新建：{create} · 替换：{replace} · 不变：{unchanged} · 跳过：{skipped}"
+    );
+    println!("本命令仅预览，不会创建目录、备份或修改本机文件。");
+    Ok(())
 }
 
 /// Compare two snapshot manifests by file status and SHA-256, without restoring files.
