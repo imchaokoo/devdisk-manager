@@ -54,7 +54,7 @@ fn inspect_dir(kind: &'static str, path: PathBuf) -> DirectoryEntry {
             kind, path, status: "symlink_skipped", entries: None,
         },
         Ok(meta) if meta.is_dir() => {
-            let count = fs::read_dir(&path).ok().map(|it| it.filter_map(Result::ok).count());
+            let count = fs::read_dir(&path).ok().map(|it| it.filter_map(|entry| entry.ok()).count());
             DirectoryEntry { kind, path, status: "present", entries: count }
         }
         Ok(_) => DirectoryEntry { kind, path, status: "not_a_directory", entries: None },
