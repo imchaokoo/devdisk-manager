@@ -1,4 +1,4 @@
-DevDisk Manager 0.5.0-preview.1 · Rust 核心预览版
+DevDisk Manager 0.6.0-preview.1 · Rust 核心预览版
 
 把整个目录解压到电脑本机，从本机启动。不要放在准备弹出的盘上。
 Mac 双击 DevDisk.command，Windows 双击 DevDisk.cmd。

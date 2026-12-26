@@ -620,3 +620,13 @@ fn linked_scaffolds_and_probe_files_are_never_followed() {
     }
     assert_eq!(fs::read_to_string(&file).unwrap(), "mine");
 }
+
+#[cfg(any(windows, target_os = "macos"))]
+#[test]
+fn setup_only_previews_native_drives_by_default() {
+    let temp = tempfile::tempdir().unwrap();
+    let report = ok(temp.path(), &["setup"]);
+    assert!(report["ready"].is_array());
+    assert!(report["blocked"].is_array());
+    assert!(!temp.path().join("DevDisk").exists());
+}

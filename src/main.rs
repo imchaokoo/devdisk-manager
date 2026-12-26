@@ -14,6 +14,7 @@ mod probe;
 mod scanner;
 mod sdk;
 mod session;
+mod setup;
 mod simulator;
 mod storage_scan;
 mod volumes;
@@ -58,6 +59,11 @@ enum Action {
     },
     /// 只读查看 DevMac、DevWin、Shared 是否已挂载和初始化
     Volumes,
+    /// 预览本机可准备的卷。确认码绑定当前卷、挂载点和目录计划
+    Setup {
+        #[arg(long, value_name = "TOKEN")]
+        confirm: Option<String>,
+    },
     /// 校验重插后的样例，默认只读。写入或清理需要指定当前盘 ID
     Probe {
         root: PathBuf,
@@ -206,6 +212,7 @@ fn main() -> Result<()> {
         Action::Eject { root, confirm } => eject::request(&Disk::open(&root)?, confirm.as_deref())?,
         Action::Menu => menu::run()?,
         Action::Volumes => volumes::run()?,
+        Action::Setup { confirm } => setup::run(confirm.as_deref())?,
         Action::ImportApp {
             root,
             source,

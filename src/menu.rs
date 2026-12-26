@@ -228,12 +228,12 @@ pub fn run() -> Result<()> {
             env!("CARGO_PKG_VERSION"),
             selected.as_ref().map(|d| &d.root)
         );
-        println!(" 1 选择已连接的盘    2 初始化空目录      3 本机扫描与选择复制");
+        println!(" 1 选择已连接的盘    2 手动初始化        3 本机扫描与选择复制");
         println!(" 4 独立开发终端      5 克隆 Git 项目     6 弹出检查");
         println!(" 7 监听插入并询问    8 使用本地模拟盘    9 仅查看扫描结果");
         println!("10 无盘自检         11 管理 SDK 版本    12 查找本机 SDK");
-        println!("13 IDE 配置和插件   14 新盘只读检查     16 拔插校验");
-        println!(" 0 退出");
+        println!("13 IDE 配置和插件   14 新盘只读检查     15 首次接盘向导");
+        println!("16 拔插校验          0 退出");
         let input = ask("请选择")?;
         if input == "0" {
             break;
@@ -257,6 +257,7 @@ pub fn run() -> Result<()> {
                 }
                 "13" => ide::menu::manage(selected.as_ref())?,
                 "14" => crate::volumes::run()?,
+                "15" => selected = Some(crate::setup::interactive()?),
                 "12" => {
                     for tool in sdk::Tool::ALL {
                         let paths = sdk::discover::candidates(tool)?;

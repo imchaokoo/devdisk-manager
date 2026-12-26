@@ -1,6 +1,6 @@
 # DevDisk Manager
 
-一块 SSD 在 Apple Silicon Mac、Intel Mac 和 Windows 11 x64 之间切换开发。0.5.0-preview.1 是 Rust 命令行预览版，带中文交互菜单。默认保留原件，首次使用可以先跑模拟盘。
+一块 SSD 在 Apple Silicon Mac、Intel Mac 和 Windows 11 x64 之间切换开发。0.6.0-preview.1 是 Rust 命令行预览版，带中文交互菜单。默认保留原件，首次使用可以先跑模拟盘。
 
 [Windows 和 Linux 检查](https://github.com/imchaokoo/devdisk-manager/actions/workflows/rust-ci.yml) · [Mac 原生检查和通用包](https://github.com/imchaokoo/devdisk-manager/actions/workflows/macos-native.yml) · [迁移与恢复指南](docs/usage.md)
 
