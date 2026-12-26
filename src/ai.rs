@@ -1,6 +1,6 @@
 //! Read-only inventory of AI coding tools and their known configuration locations.
 //! This module never parses secrets, launches tools, or follows symlinks.
-use anyhow::{bail, ensure, Result};
+use anyhow::{bail, ensure, Context, Result};
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 use std::{
