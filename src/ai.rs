@@ -153,10 +153,7 @@ pub fn scan() -> Result<Vec<Entry>> {
                 ("settings", pi.join("settings.json")),
                 ("mcp_config", pi.join("mcp.json")),
             ],
-            vec![
-                ("extensions", pi.join("extensions")),
-                ("skills", pi_skills),
-            ],
+            vec![("extensions", pi.join("extensions")), ("skills", pi_skills)],
         ),
         entry(
             "codex",
@@ -184,10 +181,19 @@ pub fn display() -> Result<()> {
         println!(
             "{}  {}",
             tool.tool,
-            if tool.installed { "已发现" } else { "未发现" }
+            if tool.installed {
+                "已发现"
+            } else {
+                "未发现"
+            }
         );
         for file in tool.config_files {
-            println!("  文件/{:<12} {:<16} {}", file.kind, file.status, file.path.display());
+            println!(
+                "  文件/{:<12} {:<16} {}",
+                file.kind,
+                file.status,
+                file.path.display()
+            );
         }
         for dir in tool.asset_directories {
             println!(
@@ -195,7 +201,9 @@ pub fn display() -> Result<()> {
                 dir.kind,
                 dir.status,
                 dir.path.display(),
-                dir.entries.map(|n| format!("（{n} 项）")).unwrap_or_default()
+                dir.entries
+                    .map(|n| format!("（{n} 项）"))
+                    .unwrap_or_default()
             );
         }
     }
