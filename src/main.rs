@@ -210,8 +210,12 @@ fn main() -> Result<()> {
         .action
         .unwrap_or(Action::Doctor { json: false })
     {
-        Action::AiScan { json: _ } => {
-            output::json(&ai::scan()?)?;
+        Action::AiScan { json } => {
+            if json {
+                output::json(&ai::scan()?)?;
+            } else {
+                ai::display()?;
+            }
         }
         Action::Ide { action } => ide::run(action)?,
         Action::Config { action } => config::run(action)?,
