@@ -7,7 +7,7 @@ use crate::{
 use anyhow::{bail, ensure, Result};
 use std::{
     io::{self, IsTerminal, Write},
-    path::PathBuf,
+    path::{Path, PathBuf},
 };
 
 pub(crate) fn ask(prompt: &str) -> Result<String> {
@@ -235,7 +235,8 @@ pub fn run() -> Result<()> {
         println!(" 7 监听插入并询问    8 使用本地模拟盘    9 仅查看扫描结果");
         println!("10 无盘自检         11 管理 SDK 版本    12 查找本机 SDK");
         println!("13 IDE 配置和插件   14 新盘只读检查     15 首次接盘向导");
-        println!("16 拔插校验         17 AI 工具盘点       0 退出");
+        println!("16 拔插校验         17 AI 工具盘点       18 AI 配置快照");
+        println!(" 0 退出");
         let input = ask("请选择")?;
         if input == "0" {
             break;
@@ -259,6 +260,13 @@ pub fn run() -> Result<()> {
                 }
                 "13" => ide::menu::manage(selected.as_ref())?,
                 "17" => crate::ai::display()?,
+                "18" => {
+                    let root = ask("输入已挂载的 DevDisk 根目录")?;
+                    crate::ai::snapshot(Path::new(&root), false)?;
+                    if yes("确认创建 AI 配置快照？[y/N]")? {
+                        crate::ai::snapshot(Path::new(&root), true)?;
+                    }
+                },
                 "14" => crate::volumes::run()?,
                 "15" => selected = Some(crate::setup::interactive()?),
                 "12" => {
