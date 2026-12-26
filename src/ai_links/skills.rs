@@ -90,7 +90,11 @@ fn safe_name(name: &str) -> bool {
     {
         return false;
     }
-    let stem = name.split('.').next().unwrap_or_default().to_ascii_uppercase();
+    let stem = name
+        .split('.')
+        .next()
+        .unwrap_or_default()
+        .to_ascii_uppercase();
     !matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL" | "CLOCK$")
         && !stem
             .strip_prefix("COM")
@@ -201,7 +205,9 @@ fn read_package(dir: &Path, name: &str, revision: &str) -> Result<Package> {
             && package.name == name
             && package.revision == revision
             && package.tree.sha256 == revision
-            && TOOLS.iter().any(|(tool, _, _)| *tool == package.origin_tool.as_str()),
+            && TOOLS
+                .iter()
+                .any(|(tool, _, _)| *tool == package.origin_tool.as_str()),
         "invalid skill package manifest"
     );
     Ok(package)
@@ -447,10 +453,7 @@ fn with_disks(
     let host = profile(None)?;
     let library = open_disk(root)?;
     let second = home_root.map(open_disk).transpose()?;
-    let (home_disk, supplied) = second
-        .as_ref()
-        .zip(home_root)
-        .unwrap_or((&library, root));
+    let (home_disk, supplied) = second.as_ref().zip(home_root).unwrap_or((&library, root));
     let _library_lock = library.lock(change)?;
     let _home_lock = if home_disk.root != library.root {
         Some(home_disk.lock(change)?)
@@ -649,9 +652,16 @@ mod tests {
         )
         .unwrap();
         assert_eq!(skill_tree(&target).unwrap(), skill_tree(&source).unwrap());
-        assert!(
-            install(&disk, Tool::ClaudeCode, "sample", &revision, &claude, None, None).is_err()
-        );
+        assert!(install(
+            &disk,
+            Tool::ClaudeCode,
+            "sample",
+            &revision,
+            &claude,
+            None,
+            None
+        )
+        .is_err());
         fs::write(payload.join("helper.txt"), b"tampered").unwrap();
         assert!(verified_package(&disk, "sample", &revision).is_err());
     }
@@ -671,13 +681,8 @@ mod tests {
         #[cfg(windows)]
         std::os::windows::fs::symlink_dir(crate::session::exported(&target), &local).unwrap();
         assert!(tool_home(&home, Tool::Codex, None, "mac-arm64").is_err());
-        let (path, identity) = tool_home(
-            &home,
-            Tool::Codex,
-            Some((&disk, &disk.root)),
-            "mac-arm64",
-        )
-        .unwrap();
+        let (path, identity) =
+            tool_home(&home, Tool::Codex, Some((&disk, &disk.root)), "mac-arm64").unwrap();
         assert_eq!(path, target);
         assert_eq!(identity.as_deref(), Some(disk.marker.disk_id.as_str()));
     }
