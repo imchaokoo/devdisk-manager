@@ -39,7 +39,7 @@ pub fn profile<'a>(disk: &Disk, requested: Option<&'a str>) -> Result<&'a str> {
 
 // Rust canonicalizes Windows paths into the verbatim namespace. Keep that
 // form for safety checks. Java and other child tools expect DOS or UNC paths.
-fn exported(path: &Path) -> PathBuf {
+pub(crate) fn exported(path: &Path) -> PathBuf {
     #[cfg(windows)]
     if let Some(value) = path.to_str() {
         if let Some(share) = value.strip_prefix(r"\\?\UNC\") {

@@ -1,0 +1,41 @@
+name: Publish macOS updater release
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version in Cargo.toml, without v
+        required: true
+        type: string
+permissions:
+  contents: read
+jobs:
+  publish:
+    runs-on: macos-26-intel
+    timeout-minutes: 25
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v6
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
+      - name: Verify, build and publish
+        env:
+          RELEASE_VERSION: ${{ inputs.version }}
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$RELEASE_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-preview\.[0-9]+)?$ ]]
+          ACTUAL=$(cargo metadata --locked --no-deps --format-version 1 | python3 -c 'import json,sys; print(json.load(sys.stdin)["packages"][0]["version"])')
+          test "$ACTUAL" = "$RELEASE_VERSION"
+          python3 -m unittest discover -s scripts -p test_update.py -v
+          cargo test --locked --all-targets
+          cargo build --release --locked --target aarch64-apple-darwin
+          cargo build --release --locked --target x86_64-apple-darwin
+          lipo -create target/{aarch64,x86_64}-apple-darwin/release/devdisk-manager -output devdisk-manager-macos-universal
+          lipo devdisk-manager-macos-universal -verify_arch arm64 x86_64
+          codesign --force --sign - devdisk-manager-macos-universal
+          codesign --verify --strict devdisk-manager-macos-universal
+          ./devdisk-manager-macos-universal --version
+          gh release create "v$RELEASE_VERSION" devdisk-manager-macos-universal --target "$GITHUB_SHA" --title "DevDisk Manager $RELEASE_VERSION" --prerelease --notes "macOS universal CLI binary update. Existing data and launcher scripts are not modified."

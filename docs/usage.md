@@ -328,3 +328,146 @@ devdisk-manager eject "$ROOT" --confirm DISK_ID
 3. 用副本测试校验失败、离线回滚、空间不足和占用时拒绝弹出。
 4. 检查各分区均已退出，分别验证 Mac 与 Windows 的系统弹出结果。
 5. 进行 24 小时真实开发负载及休眠唤醒测试，观察断连、温度和文件校验情况。
+
+## AI 工具只读盘点
+
+菜单 **17** 或 `devdisk-manager ai-scan` 可盘点 Pi、Codex CLI 和 Claude Code 的常见用户配置位置，以及扩展、Skills、Commands 目录。该操作不需要连接 DevDisk，也不会启动工具、读取配置正文或打印密钥。
+
+默认输出适合人工检查；追加 `--json` 可输出结构化结果：
+
+```sh
+devdisk-manager ai-scan
+devdisk-manager ai-scan --json
+```
+
+状态含义：`present` 表示路径存在，`missing` 表示未发现，`symlink_skipped` 表示为避免跟随链接而跳过，`unreadable` 表示无法检查。盘点只覆盖当前版本列出的常见路径，不代表完整发现所有自定义安装位置。此功能目前只做盘点，不备份、不恢复、不修改本机配置。
+
+
+## AI 配置快照（预览优先）
+
+`devdisk-manager ai-snapshots <DevDisk根目录>` 可列出已创建的有效快照及文件状态、大小和 SHA-256，不读取配置正文。使用 `devdisk-manager ai-diff <DevDisk根目录> <旧快照ID> <新快照ID>` 可比较两个快照的文件状态与 SHA-256，只输出新增、移除、变化和未变化，不修改本机配置。
+
+`devdisk-manager ai-snapshot <DevDisk根目录>` 默认只预览，不写入。确认后追加 `--confirm` 创建快照；交互菜单可选择 **18 AI 配置快照** 并二次确认；选择 **19 快照列表** 查看已创建的快照。
+
+
+`devdisk-manager ai-restore-preview <DevDisk根目录> <快照ID>` 会校验快照 manifest 与每个配置 payload 的 SHA-256，并将其与本机固定的已知配置目标逐项比较。输出新建、替换、不变或阻止状态；不会创建目录、备份或修改本机文件。该命令只支持当前主机平台的快照，不接受 manifest 提供的任意恢复路径。
+当前仅支持 macOS Apple Silicon、macOS Intel 和 Windows x64。快照只尝试收集 Pi、Codex CLI、Claude Code 的常见用户配置文件，每个文件限制 1 MiB。发现 API key、token、密码、授权头、私钥等敏感标记时，整个文件跳过，不做部分脱敏。无法检查、超大或符号链接路径也不会复制。
+
+快照写入当前平台目录的 `Imports/ai-snapshots`，包含文件清单、大小和 SHA-256。当前版本不备份 Skills、扩展、会话、登录态或密钥；已支持受限的单文件配置恢复，详见下一节。这不是完整迁移方案。敏感标记扫描是保守规则，不保证识别所有形式的凭据，创建前仍应检查本机配置内容。
+
+
+## AI CLI 配置的单文件恢复
+
+使用可信的开发盘快照，仅选择明确需要的一份配置。先关闭目标 AI 工具，避免并发写入，并在本机检查快照内容；快照中的命令、MCP 定义或其他运行时行为可能在下次启动该工具时生效。DevDisk 不执行这些内容。
+
+~~~sh
+devdisk-manager ai-snapshots /Volumes/DevMac/DevDisk
+devdisk-manager ai-restore-preview /Volumes/DevMac/DevDisk ai-SNAPSHOT_ID
+devdisk-manager ai-restore /Volumes/DevMac/DevDisk ai-SNAPSHOT_ID codex config
+devdisk-manager ai-restore /Volumes/DevMac/DevDisk ai-SNAPSHOT_ID codex config --confirm
+devdisk-manager ai-rollback UNDO_ID
+devdisk-manager ai-rollback UNDO_ID --confirm
+~~~
+
+支持的选择为 codex/config、pi/settings、pi/mcp_config、claude_code/settings、claude_code/mcp_config。仅恢复同平台快照中已包含且摘要、大小和路径校验通过的文件。缺少本机配置父目录、目录或文件包含链接/重解析点、超过 1 MiB 或快照触发凭据标记检查时一律停止，不创建工具目录（请先在本机安装并初始化工具）。凭据标记检查不是完整的密钥检测，不要将敏感数据放到共享介质。
+
+默认仅预览摘要及路径，不打印内容。确认后先把原件保存在本机用户目录 .devdisk-ai-undo，输出回滚编号，再以同目录暂存文件替换目标并读回校验。备份可能包含本机凭据，不应上传或同步。回滚无需外置盘，也默认只预览；如果目标已被修改则拒绝覆盖。原文件不存在时，回滚只会删除摘要仍匹配的新增文件。当前不支持自动恢复链接迁移后的 AI 配置、运行时会话、历史、Skills 或插件。
+
+
+## AI 迁移链接检查
+
+菜单 **21** 或 ai-links 可以针对明确给定的 DevDisk 绝对根目录检查已安装或已迁移的三个 AI CLI。未挂载时也可用同一路径检查本机链接，不需要先初始化或创建该目录。
+
+~~~sh
+devdisk-manager ai-links /Volumes/DevMac/DevDisk
+devdisk-manager ai-links /Volumes/DevMac/DevDisk --json
+~~~
+
+Windows 示例：devdisk-manager ai-links E:\DevDisk。默认使用当前主机平台；测试或查看指定平台的预期目录可使用 --profile mac-arm64、mac-x64 或 windows-x64。
+
+| 工具 | 本机入口 | 手工迁移的 Mac 目录 | 按平台隔离的候选目录 |
+| --- | --- | --- | --- |
+| Codex | ~/.codex | AI/Codex/Home | DevMac/mac-arm64/AI/Codex/Home |
+| Pi | ~/.pi | AI/Pi/Home | DevMac/mac-arm64/AI/Pi/Home |
+| Claude Code | ~/.claude | AI/Claude/Home | DevMac/mac-arm64/AI/Claude/Home |
+
+表中的平台候选以 M1 Mac 为例；Intel 对应 DevMac/mac-x64，Windows 对应 DevWin/windows-x64。新候选路径仅用于检查和后续迁移规划，不会自动创建。旧版 Mac 手工迁移目录可以检查，但不会自动纳管。
+
+| 状态 | 含义 |
+| --- | --- |
+| local_directory | 仍是正常本机目录 |
+| link_matches_registered_root | 链接的绝对目标与预期已登记盘目录匹配 |
+| link_matches_unregistered_root | 链接与旧目录匹配，但尚未验证 DevDisk 标记 |
+| root_unavailable | 预期根路径不可见，可能未挂盘 |
+| target_missing | 根目录可见，但目标目录链缺失 |
+| target_blocked / root_blocked | 发现链接、重解析点、异常文件或不可检查目录 |
+| root_identity_unverified | 目标匹配但盘标记异常或角色不符 |
+| unexpected_link / relative_link | 非预期绝对目标或相对链接，需人工复核 |
+| local_missing | 本机入口不存在 |
+
+匹配使用明确的绝对路径，不解析任意链接或自动遍历其目标。会额外发现本机同级 .codex.backup-*、.pi.backup-*、.claude.backup-* 候选，最多列出每个工具前 32 项；不读取其中的内容。backupScanComplete 为 false 时结果可能不完整。Windows 的路径大小写或别名差异可能导致保守的未匹配结果。
+
+路径匹配与盘标记均不能证明介质的物理身份、历史完整性、配置可用或实际运行成功。请核对原盘身份、保留原件并另行启动相应工具执行功能验收。本命令不申请权限，不创建、修改、修复或删除任何文件。配置恢复仍拒绝链接目录；实际恢复和离线回退分别在菜单 **22、23** 中使用。
+
+
+## AI 主目录迁移与恢复
+
+菜单 **24** 和 ai-home 仅处理单个明确选择的工具（codex、pi、claude-code）；与普通复制功能隔离。完整主目录可能包含认证凭据、会话历史、私有配置及其他敏感材料，只能使用自己信任且妥善保护的开发盘。不要将这些数据或迁移报告上传到公开仓库。工具不会设置加密或自动启动 AI CLI。
+
+首先关闭目标工具、编辑器及其他正在使用这些目录的程序。默认只读预览，计算全部普通文件的 SHA-256 摘要，输出确认码；再次执行时必须提供预览中完整 confirmation 字符串并重新校验。不同盘 ID、路径或源数据变化会使确认码失效。磁盘标记与摘要不是物理身份或运行可用性的证明，仍须人工核对实际盘。
+
+~~~sh
+ROOT=/Volumes/DevMac/DevDisk
+devdisk-manager ai-home migrate "$ROOT" codex
+devdisk-manager ai-home migrate "$ROOT" codex --confirm TOKEN
+devdisk-manager ai-home attach "$ROOT" codex --legacy
+devdisk-manager ai-home attach "$ROOT" codex --legacy --confirm TOKEN
+devdisk-manager ai-home return "$ROOT" codex
+devdisk-manager ai-home return "$ROOT" codex --confirm TOKEN
+~~~
+
+- migrate：将普通本机目录复制到当前平台 AI/工具/Home，复制前检查可用容量。首次复制必须使用不存在的目标；如果目标已存在，仅在整个内容摘要完全一致时允许复用。校验完成后把本机原件改名保存在同级随机编号的 .工具.backup-devdisk-*/Home，再创建链接。
+- attach：仅补建缺失的本机入口，不接受普通目录、已有链接或其他占用项。要求已登记盘上安全且非空的既有目录；--legacy 可选择旧 Mac AI/工具/Home。它不能证明现有 SSD 数据是最新或原来备份的正确副本，需人工确认。
+- return：只接受指向已登记盘固定目录的现有绝对链接。复制 SSD 当前数据到本机私有暂存目录并校验，不使用旧的本机备份代替新数据。然后将旧链接保留为 .工具.return-devdisk-*/PreviousLink，再切换到新的本机目录。SSD 数据始终保留。
+
+复制中发现嵌套链接、重解析点、特殊文件、不支持的文件名或源数据变化时停止，不会自动跳过数据。只保证普通文件内容、目录结构和校验摘要，不复制扩展属性、ACL、硬链接关系、资源叉或全部原权限。Unix 新建目录为 0700，文件为 0600（保留文件所有者执行位）；Windows 继承目录访问权限，需提前检查访问控制。Windows 建立符号链接取决于系统权限或开发者模式。操作依赖本机工具停止写入；DevDisk 锁只协调本程序，不能排除其他进程。预览和确认前均核对路径及摘要，仍不应在操作期间启动相关工具。
+
+若中途失败，保留带 .devdisk-ai-home-pending 的未完成副本；不会覆盖或自动清理。完成复制但入口切换失败时保留原件和恢复目录的 plan.json，程序尝试在入口仍缺失时恢复旧入口。若中断导致本机入口缺失，先检查打印的恢复目录、原始数据和 SSD，不要启动 AI CLI 或删除任何目录；需要人工选择恢复原件、重新连接已验证的数据或重新迁回。尚未提供任意链接的自动覆盖；离线历史备份恢复见下节。
+
+旧的未登记手工迁移盘仍可用 ai-links 只读检查；本节写操作要求有效 DevDisk 标记和当前平台布局，不会自动初始化已有数据的盘。
+
+
+### 离线历史备份恢复
+
+如果 SSD 未连接或迁移过程中断，本机没有可用入口，可以在菜单 24 选择查看恢复候选或离线恢复。无需连接开发盘。
+
+~~~sh
+devdisk-manager ai-home recovery-list codex
+devdisk-manager ai-home recover codex .codex.backup-20261226
+devdisk-manager ai-home recover codex .codex.backup-20261226 --confirm TOKEN
+~~~
+
+候选列表包含手工备份 .工具.backup-*，本程序保留的 .工具.backup-devdisk-*，以及尚未切换完成、仍含 Home 的 .工具.return-devdisk-* / .工具.recover-devdisk-*。列表只检查目录状态，不读取文件正文。恢复时输入完整的候选 name，不能指定任意路径。本程序生成的备份必须与本机记录的工具、入口和数据摘要匹配；旧手工备份没有原始摘要，只能确认本次预览和恢复的内容一致。两者均为历史副本，不保证包含后续在 SSD 上产生的数据。
+
+只允许本机入口缺失或现有绝对链接指向预期 AI/工具/Home 结构时恢复，拒绝普通目录、文件及其他链接。确认后将选定副本完整复制到新的私有恢复目录、校验数据，再保留旧链接并切换本机入口。原备份和 SSD 均不会被删除。连接正常且需要最新数据时优先使用 ai-home return，而非历史恢复。
+
+
+## Skills 版本库
+
+菜单 **25** 或 skills 命令只管理明确选择的、带普通 SKILL.md 的一级 Skill 文件夹。当前支持已有的常见用户目录：Codex 的 ~/.codex/skills、Pi 的 ~/.pi/agent/skills、Claude Code 的 ~/.claude/skills。不会遍历项目、自定义搜索路径、插件或嵌套链接。
+
+~~~sh
+devdisk-manager skills list codex
+devdisk-manager skills list codex --root /Volumes/DevMac/DevDisk
+devdisk-manager skills library /Volumes/DevMac/DevDisk
+devdisk-manager skills export /Volumes/DevMac/DevDisk codex my-skill
+devdisk-manager skills export /Volumes/DevMac/DevDisk codex my-skill --confirm TOKEN
+devdisk-manager skills install /Volumes/DevMac/DevDisk claude-code my-skill REVISION
+devdisk-manager skills install /Volumes/DevMac/DevDisk claude-code my-skill REVISION --confirm TOKEN
+~~~
+
+若工具主目录位于另一个已登记的开发盘，export 和 install 可添加 --home-disk 该盘绝对路径。例如将 DevMac 上 Codex 的 Skill 导出到已登记的 Shared 卷。仅接受已知的主目录链接及安全的目录链，不允许跟随任意软链接。未登记的旧盘仍只能由 ai-links 检查。
+
+SkillLibrary 位于所选已登记盘的根目录；每个 Skill 以安全的文件夹名及完整 SHA-256 摘要保存独立版本。版本包含 Payload 和 manifest.json；manifest 最后写入。版本列表只检查清单，不代表内容校验成功，安装前会重新校验。相同内容可复用原版本；发生内容冲突时停止，不覆盖。安装时使用工具主目录下的独立暂存目录，完成校验后才移入 skills；如果目的名称已经存在，则要求用户人工处理冲突，不会自动合并、覆盖或卸载。
+
+仅支持 ASCII 字母、数字、连字符、下划线和点组成的安全名称，不支持 Windows 保留名称。目录内的链接、特殊文件、受保护的文件名（如 .env、.git、auth.json）会阻止导出或安装。文件名检查不是完整的敏感内容扫描，Skill 可能包含内部指令或可执行脚本；仅使用自己信任的私有盘，先审查文件并关闭工具，预览确认码随内容或目标改变而失效。程序不加载、执行或验证 Skill 在不同运行时中的实际能力；同一个 Skill 未必适合所有工具。当前版本没有自动同步调度、更新替换或卸载功能。

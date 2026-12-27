@@ -46,6 +46,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           New-Item -ItemType Directory -Path portable
           Copy-Item target/release/devdisk-manager.exe, scripts/*.cmd, scripts/README.txt, LICENSE portable/
+          Copy-Item docs/trial-preview-2.md portable/TRIAL.md
           ./portable/devdisk-manager.exe --version
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           (Get-FileHash portable/devdisk-manager.exe -Algorithm SHA256).Hash | Set-Content portable/SHA256.txt

@@ -6,7 +6,12 @@ on:
     branches: ["feat/**", "ci/**"]
     paths:
       - ".github/workflows/macos-native.yml"
-      - "scripts/*.command"
+      - "scripts/**"
+      - "src/**"
+      - "tests/**"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "docs/trial-preview-2.md"
 
 permissions:
   contents: read
@@ -28,6 +33,7 @@ jobs:
           components: rustfmt, clippy
       - name: Run tests on the native architecture
         run: |
+          python3 -m unittest discover -s scripts -p test_update.py -v
           uname -m
           sw_vers
           cargo fmt --all -- --check
@@ -42,9 +48,14 @@ jobs:
           lipo DevDisk/devdisk-manager -verify_arch arm64 x86_64
           codesign --force --sign - DevDisk/devdisk-manager
           codesign --verify --strict DevDisk/devdisk-manager
-          cp scripts/*.command scripts/README.txt LICENSE DevDisk/
+          cp scripts/*.command scripts/update.py scripts/README.txt LICENSE DevDisk/
+          cp docs/trial-preview-2.md DevDisk/TRIAL.md
           chmod +x DevDisk/*.command DevDisk/devdisk-manager
+          sh -n DevDisk/Check.command
+          ./DevDisk/Check.command "$RUNNER_TEMP/absent-disk"
           ./DevDisk/devdisk-manager --version
+          ./DevDisk/devdisk-manager self-test
+          ./DevDisk/devdisk-manager mcp-scan --directory "$RUNNER_TEMP"
           ./DevDisk/devdisk-manager simulate --root "$RUNNER_TEMP/DevDisk-test"
           ./DevDisk/devdisk-manager validate "$RUNNER_TEMP/DevDisk-test"
           (cd DevDisk && shasum -a 256 devdisk-manager > SHA256.txt)

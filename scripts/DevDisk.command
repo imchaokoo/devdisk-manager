@@ -13,4 +13,7 @@ fi
 printf '%s\n' '首次试用建议选 10 无盘自检。程序只用临时样例进行演练。'
 printf '%s\n' '菜单 12 可直接查找本机 SDK。选盘后用 11 导入或切换版本。'
 printf '%s\n' '菜单 14 只读检查。已分好区请选 15 首次接盘向导，选 16 进行拔插校验。'
+if command -v python3 >/dev/null 2>&1 && [ -f ./update.py ]; then
+    python3 ./update.py || printf "%s\n" "更新检查未完成，继续启动当前版本。"
+fi
 exec ./devdisk-manager menu

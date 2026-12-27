@@ -1,3 +1,5 @@
+mod ai;
+mod ai_links;
 mod apps;
 mod config;
 mod device;
@@ -6,6 +8,7 @@ mod eject;
 mod guard;
 mod ide;
 mod manifest;
+mod mcp;
 mod menu;
 mod migration;
 mod migration_plan;
@@ -34,6 +37,66 @@ struct Cli {
 enum Action {
     /// 中文操作菜单
     Menu,
+    /// 只读盘点 Pi、Codex、Claude Code 的已知配置位置
+    AiScan {
+        #[arg(long)]
+        json: bool,
+    },
+    /// 只读检查 AI 工具主目录、SSD 软链接及本机备份
+    AiLinks {
+        root: PathBuf,
+        #[arg(long)]
+        profile: Option<String>,
+        #[arg(long)]
+        json: bool,
+    },
+    /// 预览或显式确认 AI 主目录迁移、链接建立和迁回本机
+    AiHome {
+        #[command(subcommand)]
+        action: ai_links::actions::Action,
+    },
+    /// 只读检查已知 JSON MCP 配置，隐藏全部配置值；不验证运行时兼容性
+    McpScan {
+        /// 指定配置目录；默认当前用户主目录
+        #[arg(long)]
+        directory: Option<PathBuf>,
+    },
+    /// Skills 清单、版本库、导出与安装
+    Skills {
+        #[command(subcommand)]
+        action: ai_links::skills::Action,
+    },
+    /// Preview or explicitly create a safe AI CLI configuration snapshot
+    AiSnapshot {
+        root: PathBuf,
+        #[arg(long)]
+        confirm: bool,
+    },
+    /// List validated AI configuration snapshots on a DevDisk
+    AiSnapshots { root: PathBuf },
+    /// Compare two AI snapshot manifests without changing local files
+    AiDiff {
+        root: PathBuf,
+        left: String,
+        right: String,
+    },
+    /// Verify and preview restoring an AI configuration snapshot; never writes files
+    AiRestorePreview { root: PathBuf, snapshot: String },
+    /// Preview or restore one selected file from a trusted AI snapshot
+    AiRestore {
+        root: PathBuf,
+        snapshot: String,
+        tool: String,
+        kind: String,
+        #[arg(long)]
+        confirm: bool,
+    },
+    /// Roll back a local AI configuration restore, including without the SSD
+    AiRollback {
+        undo: String,
+        #[arg(long)]
+        confirm: bool,
+    },
     /// IDE 配置快照、差异、离线回滚和插件管理
     Ide {
         #[command(subcommand)]
@@ -207,6 +270,33 @@ fn main() -> Result<()> {
         .action
         .unwrap_or(Action::Doctor { json: false })
     {
+        Action::AiLinks {
+            root,
+            profile,
+            json,
+        } => ai_links::run(&root, profile.as_deref(), json)?,
+        Action::AiHome { action } => ai_links::actions::run(action)?,
+        Action::McpScan { directory } => mcp::run(directory.as_deref())?,
+        Action::Skills { action } => ai_links::skills::run(action)?,
+        Action::AiSnapshot { root, confirm } => ai::snapshot(&root, confirm)?,
+        Action::AiSnapshots { root } => ai::list_snapshots(&root)?,
+        Action::AiDiff { root, left, right } => ai::diff_snapshots(&root, &left, &right)?,
+        Action::AiRestorePreview { root, snapshot } => ai::preview_restore(&root, &snapshot)?,
+        Action::AiRestore {
+            root,
+            snapshot,
+            tool,
+            kind,
+            confirm,
+        } => ai::restore_selected(&root, &snapshot, &tool, &kind, confirm)?,
+        Action::AiRollback { undo, confirm } => ai::rollback_restore(&undo, confirm)?,
+        Action::AiScan { json } => {
+            if json {
+                output::json(&ai::scan()?)?;
+            } else {
+                ai::display()?;
+            }
+        }
         Action::Ide { action } => ide::run(action)?,
         Action::Config { action } => config::run(action)?,
         Action::Eject { root, confirm } => eject::request(&Disk::open(&root)?, confirm.as_deref())?,
