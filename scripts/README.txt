@@ -22,3 +22,5 @@ Mac 版本未经过 Apple 公证。遇到系统拦截请核对来源，或按仓
 Git 仓库请先提交并推送，再通过菜单 5 单独克隆。工具和 SDK 需按平台准备。
 
 使用说明和已知限制请见 https://github.com/imchaokoo/devdisk-manager
+
+Mac 一键验证：双击 Check.command，自动执行版本检查、无盘自检、卷识别、AI 链接与 MCP 盘点。完成后显示临时报告目录。COMMAND_OK 只表示命令成功，需查看详情中的未登记、跳过及问题代码。不会自动执行实盘写入、拔插或休眠。
